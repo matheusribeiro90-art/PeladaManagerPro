@@ -16,7 +16,7 @@ export default defineConfig(() => {
         manifest: {
           id: '/',
           name: 'Pelada Manager',
-          short_name: 'PeladaMgr',
+          short_name: 'Pelada Manager',
           description: 'Gestão profissional de peladas de vôlei e futebol: jogadores, times, placar, caixa e bot de WhatsApp.',
           theme_color: '#1D4ED8',
           background_color: '#F8FAFC',

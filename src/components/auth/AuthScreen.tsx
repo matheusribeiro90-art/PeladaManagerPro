@@ -99,20 +99,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenPrivacy }) => {
             <p className="text-sm sm:text-base text-slate-200 mt-4 leading-relaxed max-w-lg">
               Confirme presenças com um toque, equilibre times automaticamente por nível, líbero e gênero, controle mensalidades e envie listas no WhatsApp.
             </p>
-
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={enterDemoMode}
-                className="min-h-[48px] px-5 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-sm inline-flex items-center gap-2.5 shadow-lg transition-colors whitespace-nowrap"
-              >
-                <PlayCircle size={18} className="text-blue-700" />
-                <span>Explorar Modo Demo (Vôlei)</span>
-              </button>
-              <span className="text-xs text-slate-300">
-                Testa tudo sem alterar seu Firebase real
-              </span>
-            </div>
           </div>
         </section>
 
@@ -126,7 +112,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenPrivacy }) => {
               <p className="text-sm text-slate-500 mt-1">
                 {isRegister
                   ? 'Sincronize seus grupos e jogadores na nuvem.'
-                  : 'Entre com seu login do Pelada Manager para carregar seus grupos reais.'}
+                  : 'Entre para gerenciar seus grupos, times, placares e caixa.'}
               </p>
             </div>
 
@@ -236,29 +222,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenPrivacy }) => {
             </form>
           </div>
 
-          <div className="mt-8 pt-5 border-t border-slate-100 flex flex-col gap-3">
+          <div className="mt-8 pt-5 border-t border-slate-100 flex flex-col items-center gap-3">
             <button
               type="button"
               onClick={enterDemoMode}
-              className="w-full min-h-[46px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+              className="w-full min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
             >
-              <PlayCircle size={17} className="text-blue-700" />
-              <span>Testar agora no Modo Demonstração</span>
+              <PlayCircle size={16} className="text-blue-700" />
+              <span>Experimentar sem criar conta</span>
             </button>
-            <div className="text-xs text-slate-500 text-center space-y-1.5">
-              <p>
-                Compatível com seus grupos atuais do Firebase e pronto para virar app Android.
-              </p>
-              {onOpenPrivacy && (
-                <button
-                  type="button"
-                  onClick={onOpenPrivacy}
-                  className="text-slate-600 hover:text-blue-700 font-semibold underline underline-offset-2 transition-colors py-1"
-                >
-                  Política de Privacidade
-                </button>
-              )}
-            </div>
+            {onOpenPrivacy && (
+              <button
+                type="button"
+                onClick={onOpenPrivacy}
+                className="text-xs text-slate-500 hover:text-blue-700 font-medium underline underline-offset-2 transition-colors py-1"
+              >
+                Política de Privacidade
+              </button>
+            )}
           </div>
         </section>
       </main>

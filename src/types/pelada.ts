@@ -16,18 +16,23 @@ export interface IncompatibilityRule {
 
 export interface ExpenseItem {
   id: number;
-  desc: string;
-  amount: number;
-  date: string;
+  description?: string;
+  desc?: string;
+  value?: number;
+  amount?: number;
+  type?: 'in' | 'out';
+  date?: string;
 }
 
 export interface PaymentLogItem {
   id: number;
-  playerId: number;
+  playerId?: number;
   playerName: string;
   amount: number;
   date: string;
+  mode?: 'pay' | 'refund' | 'add' | 'set';
   method?: string;
+  details?: string;
   detailsPaid?: string[];
   type?: string;
 }
@@ -87,6 +92,7 @@ export interface Pelada {
   location?: string;
   court?: string;
   maxPlayers?: number;
+  currentCash?: number;
   monthlyFee?: number;
   sessionFee?: number;
   sessionFee2h?: number;

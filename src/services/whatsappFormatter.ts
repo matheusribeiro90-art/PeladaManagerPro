@@ -1,5 +1,60 @@
 import { getAvulsoPlans, getNextDayOfWeek, type Pelada, type Player } from '../types/pelada';
 
+export function normalizeEventDayMonth(dateStr?: string, isoDate?: string): string {
+  if (isoDate && /^\d{4}-\d{2}-\d{2}$/.test(isoDate.trim())) {
+    const [, mm, dd] = isoDate.trim().split('-');
+    return `${dd}/${mm}`;
+  }
+  if (!dateStr) return '';
+  const clean = dateStr.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+    const [, mm, dd] = clean.split('-');
+    return `${dd}/${mm}`;
+  }
+  const parts = clean.split('/');
+  if (parts.length >= 2) {
+    const dd = parts[0].replace(/\D/g, '').padStart(2, '0');
+    const mm = parts[1].replace(/\D/g, '').padStart(2, '0');
+    if (dd.length === 2 && mm.length === 2) return `${dd}/${mm}`;
+  }
+  return '';
+}
+
+export function shouldIncludeScheduledEvent(pelada: Pelada, gameDayMonth: string): boolean {
+  if (!pelada.event?.isActive) return false;
+  const scheduledDM = normalizeEventDayMonth(pelada.event.date, pelada.event.isoDate);
+  // If no date is set, include immediately; if a date is set, match against the list's DD/MM date
+  if (!scheduledDM) return true;
+  return scheduledDM === gameDayMonth;
+}
+
+export function formatEventBlockText(pelada: Pelada): string {
+  if (!pelada.event) return '';
+  const ev = pelada.event;
+  const formattedDate = normalizeEventDayMonth(ev.date, ev.isoDate) || ev.date || '';
+
+  let block = `\n--------------------------------------\n`;
+  block += `🍻 *EVENTO: ${ev.name || 'Churrasco'}*\n`;
+  if (formattedDate) block += `📅 Data: ${formattedDate}\n`;
+  if (ev.description?.trim()) block += `📝 ${ev.description.trim()}\n`;
+
+  const showMen = ev.hasFeeMen !== undefined ? ev.hasFeeMen : Number(ev.feeMen || 0) > 0;
+  const showAv = ev.hasFeeAv !== undefined ? ev.hasFeeAv : Number(ev.feeAv || 0) > 0;
+  const feeMenVal = Number(ev.feeMen || 0);
+  const feeAvVal = Number(ev.feeAv || 0);
+
+  const feeParts: string[] = [];
+  if (showMen && feeMenVal > 0) feeParts.push(`Mensalista R$ ${feeMenVal}`);
+  if (showAv && feeAvVal > 0) feeParts.push(`Avulso R$ ${feeAvVal}`);
+
+  if (feeParts.length > 0) {
+    block += `💰 ${feeParts.length > 1 ? 'Valores' : 'Valor'}: ${feeParts.join(' | ')}\n`;
+  }
+
+  block += `\n_Coloque seu nome abaixo se for participar:_\n1.\n2.\n3.\n4.\n5.\n`;
+  return block;
+}
+
 export function generateWeeklyListText(pelada: Pelada, peladaPlayers: Player[]): string {
   const gameDayNum = pelada.gameDay !== undefined ? pelada.gameDay : 3;
   const diaDataFormatada = getNextDayOfWeek(gameDayNum);
@@ -72,12 +127,8 @@ export function generateWeeklyListText(pelada: Pelada, peladaPlayers: Player[]):
 
   texto += `\nEspera\n1- \n2- \n3- \n4- \n5- \n`;
 
-  if (pelada.event?.isActive) {
-    texto += `\n--------------------------------------\n`;
-    texto += `🍻 *EVENTO: ${pelada.event.name || 'Churrasco'}*\n`;
-    if (pelada.event.date) texto += `📅 Data: ${pelada.event.date}\n`;
-    texto += `💰 Valores: Mensalista R$ ${pelada.event.feeMen || 0} | Avulso R$ ${pelada.event.feeAv || 0}\n\n`;
-    texto += `_Coloque seu nome abaixo se for participar:_\n1.\n2.\n3.\n4.\n5.\n`;
+  if (shouldIncludeScheduledEvent(pelada, diaDataFormatada)) {
+    texto += formatEventBlockText(pelada);
   }
 
   return texto;

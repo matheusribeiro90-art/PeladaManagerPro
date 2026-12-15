@@ -54,9 +54,49 @@ export interface MatchHistoryItem {
 export interface PeladaEvent {
   isActive?: boolean;
   name?: string;
+  description?: string;
   date?: string;
+  isoDate?: string;
+  hasFeeMen?: boolean;
+  hasFeeAv?: boolean;
   feeMen?: number;
   feeAv?: number;
+}
+
+export type MvpVoteMode = 'single' | 'top3';
+
+export interface MvpParticipant {
+  id: number;
+  name: string;
+  type?: string;
+}
+
+export interface MvpVoteEntry {
+  voterId: number;
+  voterName: string;
+  firstId: number;
+  secondId?: number | null;
+  thirdId?: number | null;
+  deviceId: string;
+  createdAt: number;
+}
+
+export interface MvpPointsConfig {
+  first: number;
+  second: number;
+  third: number;
+}
+
+export interface MvpVoteRound {
+  id: number;
+  date: string;
+  status: 'open' | 'closed';
+  voteMode?: MvpVoteMode;
+  candidates: MvpParticipant[];
+  eligibleVoters: MvpParticipant[];
+  pointsConfig: MvpPointsConfig;
+  votes: MvpVoteEntry[];
+  createdAt: number;
 }
 
 export interface TeamPlayerSlot {
@@ -117,6 +157,10 @@ export interface Pelada {
   botSendTime?: string;
   botDaysWeekly?: number;
   botDaysRenewal?: number;
+  mvpVotingEnabled?: boolean;
+  mvpVoteMode?: MvpVoteMode;
+  mvpPointsConfig?: MvpPointsConfig;
+  mvpRounds?: MvpVoteRound[];
 }
 
 export interface Player {
@@ -144,7 +188,7 @@ export interface AppUser {
   isDemo?: boolean;
 }
 
-export type ManageTab = 'jogadores' | 'times' | 'financeiro' | 'ranking' | 'comunicacao';
+export type ManageTab = 'jogadores' | 'times' | 'financeiro' | 'ranking' | 'craque' | 'comunicacao';
 
 export interface ToastMessage {
   id: string;

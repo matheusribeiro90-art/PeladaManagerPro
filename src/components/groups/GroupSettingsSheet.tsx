@@ -261,6 +261,144 @@ export const GroupSettingsSheet: React.FC<Props> = ({ open, onClose }) => {
             )}
           </div>
 
+          {/* MVP Voting Toggle (Melhor em Quadra / Campo) */}
+          <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80 space-y-3">
+            <label className="flex items-center justify-between gap-3 cursor-pointer">
+              <div>
+                <span className="text-xs font-bold text-slate-900 block">
+                  🏆 Votação: {isVolley ? 'Melhor em Quadra' : 'Melhor em Campo'}
+                </span>
+                <span className="text-[11px] text-slate-600 block mt-0.5 leading-snug">
+                  Ativa a aba Craque no menu e gera link de votação Top 3 ao encerrar a pelada
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(currentPelada.mvpVotingEnabled)}
+                onChange={(e) => {
+                  const enabled = e.target.checked;
+                  updatePelada(currentPelada.id, {
+                    mvpVotingEnabled: enabled,
+                    mvpPointsConfig: currentPelada.mvpPointsConfig || {
+                      first: 20,
+                      second: 18,
+                      third: 15,
+                    },
+                  });
+                  notify(
+                    enabled
+                      ? `Aba Craque (${isVolley ? 'Melhor em Quadra' : 'Melhor em Campo'}) ativada!`
+                      : 'Votação de Craque desativada.',
+                    'info'
+                  );
+                }}
+                className="w-4 h-4 accent-blue-700 shrink-0"
+              />
+            </label>
+
+            {currentPelada.mvpVotingEnabled && (() => {
+              const voteMode = currentPelada.mvpVoteMode || 'top3';
+              const basePts = currentPelada.mvpPointsConfig || {
+                first: 20,
+                second: 18,
+                third: 15,
+              };
+              return (
+                <div className="space-y-3 pt-2 border-t border-amber-200/70">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wide mb-1.5">
+                      Formato da votação
+                    </label>
+                    <div className="grid grid-cols-2 p-1 bg-white/80 border border-amber-200/80 rounded-xl gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updatePelada(currentPelada.id, {
+                            mvpVoteMode: 'single',
+                          })
+                        }
+                        className={`min-h-[38px] rounded-lg text-xs font-bold transition-colors ${
+                          voteMode === 'single'
+                            ? 'bg-slate-900 text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Voto Único (1)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updatePelada(currentPelada.id, {
+                            mvpVoteMode: 'top3',
+                          })
+                        }
+                        className={`min-h-[38px] rounded-lg text-xs font-bold transition-colors ${
+                          voteMode === 'top3'
+                            ? 'bg-slate-900 text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Top 3 (1º, 2º, 3º)
+                      </button>
+                    </div>
+                  </div>
+
+                  {voteMode === 'single' ? (
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                        🏆 Pontos por voto recebido
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={basePts.first}
+                        onChange={(e) =>
+                          updatePelada(currentPelada.id, {
+                            mvpPointsConfig: {
+                              ...basePts,
+                              first: Math.max(1, Number(e.target.value) || 1),
+                            },
+                          })
+                        }
+                        className="w-full min-h-[40px] px-3 rounded-lg bg-white border border-amber-200 font-mono text-xs font-bold text-slate-900"
+                      />
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          ['first', '🥇 1º (pts)', 20],
+                          ['second', '🥈 2º (pts)', 18],
+                          ['third', '🥉 3º (pts)', 15],
+                        ] as const
+                      ).map(([field, label, fallback]) => (
+                        <div key={field}>
+                          <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                            {label}
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={currentPelada.mvpPointsConfig?.[field] ?? fallback}
+                            onChange={(e) =>
+                              updatePelada(currentPelada.id, {
+                                mvpPointsConfig: {
+                                  ...basePts,
+                                  [field]: Math.max(1, Number(e.target.value) || 1),
+                                },
+                              })
+                            }
+                            className="w-full min-h-[40px] px-2.5 rounded-lg bg-white border border-amber-200 font-mono text-xs font-bold text-slate-900 text-center"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+
           {/* Month Flip + Danger Zone */}
           <div className="pt-3 border-t border-slate-100 space-y-2.5">
             <button

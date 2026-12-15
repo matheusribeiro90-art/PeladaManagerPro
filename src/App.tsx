@@ -4,6 +4,7 @@ import { AuthScreen } from './components/auth/AuthScreen';
 import { GroupsHub } from './components/groups/GroupsHub';
 import { GroupWorkspace } from './components/groups/GroupWorkspace';
 import { PrivacyPolicyPage } from './components/legal/PrivacyPolicyPage';
+import { PublicMvpVotePage } from './components/mvp/PublicMvpVotePage';
 import {
   ConfirmDialog,
   OfflineBanner,
@@ -16,15 +17,33 @@ const isPrivacyRoute = () => {
   return path === '/privacidade' || window.location.hash === '#privacidade';
 };
 
+const parseVoteRoute = (): { peladaId: number; roundId: number } | null => {
+  if (typeof window === 'undefined') return null;
+  const hashMatch = window.location.hash.match(/^#votar\/(\d+)\/(\d+)/);
+  if (hashMatch) {
+    return { peladaId: Number(hashMatch[1]), roundId: Number(hashMatch[2]) };
+  }
+  const pathMatch = window.location.pathname.match(/^\/votar\/(\d+)\/(\d+)/);
+  if (pathMatch) {
+    return { peladaId: Number(pathMatch[1]), roundId: Number(pathMatch[2]) };
+  }
+  return null;
+};
+
 const AppRouter: React.FC = () => {
   const { user, loadingAuth, currentPelada } = usePelada();
   const [showPrivacy, setShowPrivacy] = useState<boolean>(isPrivacyRoute);
+  const [voteRoute, setVoteRoute] = useState<{ peladaId: number; roundId: number } | null>(
+    parseVoteRoute
+  );
 
   useEffect(() => {
     const syncRoute = () => {
-      const active = isPrivacyRoute();
-      setShowPrivacy(active);
-      if (active) window.scrollTo({ top: 0, behavior: 'auto' });
+      const priv = isPrivacyRoute();
+      const vote = parseVoteRoute();
+      setShowPrivacy(priv);
+      setVoteRoute(vote);
+      if (priv || vote) window.scrollTo({ top: 0, behavior: 'auto' });
     };
     window.addEventListener('hashchange', syncRoute);
     window.addEventListener('popstate', syncRoute);
@@ -40,17 +59,29 @@ const AppRouter: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  const closePrivacy = () => {
-    if (window.location.pathname.replace(/\/+$/, '') === '/privacidade') {
+  const closeSpecialRoute = () => {
+    const path = window.location.pathname.replace(/\/+$/, '');
+    if (path === '/privacidade' || path.startsWith('/votar/')) {
       window.history.replaceState(null, '', '/');
-    } else if (window.location.hash === '#privacidade') {
+    } else if (window.location.hash) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     }
     setShowPrivacy(false);
+    setVoteRoute(null);
   };
 
+  if (voteRoute) {
+    return (
+      <PublicMvpVotePage
+        peladaId={voteRoute.peladaId}
+        roundId={voteRoute.roundId}
+        onExit={closeSpecialRoute}
+      />
+    );
+  }
+
   if (showPrivacy) {
-    return <PrivacyPolicyPage onBack={closePrivacy} />;
+    return <PrivacyPolicyPage onBack={closeSpecialRoute} />;
   }
 
   if (loadingAuth) {

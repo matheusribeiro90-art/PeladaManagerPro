@@ -4,11 +4,15 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   Loader2,
+  MessageSquare,
   MonitorPlay,
   Play,
   Repeat,
   RotateCcw,
+  Send,
   Shuffle,
   Trash2,
   Trophy,
@@ -16,10 +20,18 @@ import {
   Zap,
 } from 'lucide-react';
 import { usePelada } from '../../context/PeladaContext';
+import { auth, DEFAULT_BOT_URL } from '../../services/firebase';
+import {
+  buildMvpShareMessage,
+  buildMvpVoteUrl,
+  createMvpRoundFromPlayers,
+  getMvpAwardTitle,
+} from '../../services/mvpVoting';
 import { drawBalancedTeams, exportTeamsAsImage } from '../../services/teamBalancer';
 import {
   getAvulsoPlans,
   type ManageTab,
+  type MvpVoteRound,
   type SessionPlayerStat,
   type TeamPlayerSlot,
 } from '../../types/pelada';
@@ -31,6 +43,7 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
     currentPelada,
     peladaPlayers,
     isAdmin,
+    isDemoMode,
     isVolley,
     updatePelada,
     batchUpdatePlayers,
@@ -65,6 +78,8 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
   const [isFinishOpen, setIsFinishOpen] = useState(false);
   const [confirmedIds, setConfirmedIds] = useState<number[]>([]);
   const [exportingImg, setExportingImg] = useState(false);
+  const [createdVoteRound, setCreatedVoteRound] = useState<MvpVoteRound | null>(null);
+  const [sendingVoteBot, setSendingVoteBot] = useState(false);
 
   // Hydrate from cloud/demo activeMatch or draftMatch
   useEffect(() => {
@@ -319,10 +334,19 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
       confirmedIds,
     };
 
+    let newMvpRound: MvpVoteRound | null = null;
+    const minCandidates = currentPelada.mvpVoteMode === 'single' ? 2 : 4;
+    if (currentPelada.mvpVotingEnabled && confirmedIds.length >= minCandidates) {
+      newMvpRound = createMvpRoundFromPlayers(currentPelada, peladaPlayers, confirmedIds);
+    }
+
     await updatePelada(currentPelada.id, {
       history: [newHistoryItem, ...(currentPelada.history || [])],
       activeMatch: null,
       draftMatch: null,
+      ...(newMvpRound
+        ? { mvpRounds: [newMvpRound, ...(currentPelada.mvpRounds || [])] }
+        : {}),
     });
 
     const updatedPlayers = peladaPlayers
@@ -368,8 +392,53 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
     setSessionStats({});
     setStatsHistory([]);
     setCurrentMatch({ t1: '', t2: '' });
-    notify('Pelada encerrada! Dados salvos e cobranças geradas no Caixa.');
-    onGoToTab('ranking');
+
+    if (newMvpRound) {
+      setCreatedVoteRound(newMvpRound);
+      notify('Pelada encerrada! Link de votação gerado 🏆');
+    } else {
+      notify('Pelada encerrada! Dados salvos e cobranças geradas no Caixa.');
+      onGoToTab('ranking');
+    }
+  };
+
+  const handleSendCreatedVoteViaBot = async () => {
+    if (!createdVoteRound || !currentPelada.whatsappJid) return;
+    if (isDemoMode) {
+      notify('Envio pelo Bot bloqueado no Modo Demo.', 'info');
+      return;
+    }
+    setSendingVoteBot(true);
+    try {
+      const botUrl = (localStorage.getItem('pelada_bot_url') || DEFAULT_BOT_URL).replace(/\/$/, '');
+      const botKey = (localStorage.getItem('pelada_bot_key') || '').trim();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (botKey) headers['x-api-key'] = botKey;
+      if (auth.currentUser) {
+        try {
+          const token = await auth.currentUser.getIdToken();
+          if (token) headers['Authorization'] = `Bearer ${token}`;
+        } catch {
+          // ignore
+        }
+      }
+      const url = buildMvpVoteUrl(currentPelada.id, createdVoteRound.id);
+      const text = buildMvpShareMessage(currentPelada, createdVoteRound, url);
+      const res = await fetch(`${botUrl}/api/bot/send/${currentPelada.id}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ text, groupId: currentPelada.whatsappJid }),
+      });
+      if (res.ok) {
+        notify('Link da votação enviado no grupo via Bot! 🏆');
+      } else {
+        notify('Não foi possível enviar pelo Bot. Use o botão do WhatsApp.', 'error');
+      }
+    } catch {
+      notify('Erro de rede ao falar com o Bot.', 'error');
+    } finally {
+      setSendingVoteBot(false);
+    }
   };
 
   const handleShareImage = async () => {
@@ -1156,6 +1225,94 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
             );
           })}
         </div>
+      </BottomSheet>
+
+      {/* Post-Finish MVP Vote Link Ready BottomSheet */}
+      <BottomSheet
+        open={Boolean(createdVoteRound)}
+        onClose={() => {
+          setCreatedVoteRound(null);
+          onGoToTab('craque');
+        }}
+        title={`🏆 Votação Aberta: ${getMvpAwardTitle(currentPelada.sport)}`}
+        subtitle="Pelada encerrada! Envie o link no grupo para os mensalistas votarem no Top 3"
+        footer={
+          <button
+            type="button"
+            onClick={() => {
+              setCreatedVoteRound(null);
+              onGoToTab('craque');
+            }}
+            className="w-full min-h-[46px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm"
+          >
+            Ir para a aba Craque
+          </button>
+        }
+      >
+        {createdVoteRound && (() => {
+          const voteUrl = buildMvpVoteUrl(currentPelada.id, createdVoteRound.id);
+          const shareText = buildMvpShareMessage(currentPelada, createdVoteRound, voteUrl);
+          return (
+            <div className="space-y-3">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono text-slate-700 break-all">
+                {voteUrl}
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5">
+                {currentPelada.whatsappJid && (
+                  <button
+                    type="button"
+                    disabled={sendingVoteBot}
+                    onClick={handleSendCreatedVoteViaBot}
+                    className={`w-full min-h-[48px] rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 ${accentBtn}`}
+                  >
+                    <Send size={16} />
+                    <span>
+                      {sendingVoteBot ? 'Enviando pelo Bot...' : 'Disparar Link no Grupo via Bot'}
+                    </span>
+                  </button>
+                )}
+
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="w-full min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+                >
+                  <MessageSquare size={16} />
+                  <span>Enviar no WhatsApp</span>
+                </a>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(shareText);
+                      notify('Mensagem com link copiada!');
+                    }}
+                    className="min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Copy size={14} />
+                    <span>Copiar Mensagem</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rid = createdVoteRound.id;
+                      setCreatedVoteRound(null);
+                      window.location.hash = `#votar/${currentPelada.id}/${rid}`;
+                    }}
+                    className="min-h-[44px] rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <ExternalLink size={14} />
+                    <span>Abrir Votação</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </BottomSheet>
     </div>
   );

@@ -41,6 +41,8 @@ export function createInitialDemoData(): { peladas: Pelada[]; players: Player[] 
       botSendTime: '12:00',
       botDaysWeekly: 2,
       botDaysRenewal: 4,
+      mvpVotingEnabled: true,
+      mvpPointsConfig: { first: 20, second: 18, third: 15 },
       event: {
         isActive: true,
         name: 'Churrasco Pós-Jogo',

@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bot,
   CalendarClock,
+  CalendarDays,
+  CheckCircle2,
   Copy,
   KeyRound,
   Link2,
@@ -9,16 +11,18 @@ import {
   PowerOff,
   QrCode,
   RefreshCw,
+  Save,
   Send,
   ShieldAlert,
-  UtensilsCrossed,
 } from 'lucide-react';
 import { usePelada } from '../../context/PeladaContext';
 import { auth, DEFAULT_BOT_URL } from '../../services/firebase';
+import { getNextDayOfWeek } from '../../types/pelada';
 import {
   generateDebtListText,
   generateRenewalListText,
   generateWeeklyListText,
+  normalizeEventDayMonth,
 } from '../../services/whatsappFormatter';
 
 interface BotGroupItem {
@@ -43,6 +47,41 @@ export const BotCommunicationTab: React.FC = () => {
 
   const [customMsg, setCustomMsg] = useState('');
   const [isSending, setIsSending] = useState(false);
+
+  // Pre-scheduled Event draft state
+  const [evName, setEvName] = useState('');
+  const [evDesc, setEvDesc] = useState('');
+  const [evIsoDate, setEvIsoDate] = useState('');
+  const [evHasFeeMen, setEvHasFeeMen] = useState(false);
+  const [evFeeMen, setEvFeeMen] = useState('');
+  const [evHasFeeAv, setEvHasFeeAv] = useState(false);
+  const [evFeeAv, setEvFeeAv] = useState('');
+  const [savingEvent, setSavingEvent] = useState(false);
+
+  useEffect(() => {
+    const ev = currentPelada?.event;
+    setEvName(ev?.name || '');
+    setEvDesc(ev?.description || '');
+    if (ev?.isoDate) {
+      setEvIsoDate(ev.isoDate);
+    } else if (ev?.date) {
+      const dm = normalizeEventDayMonth(ev.date);
+      if (dm) {
+        const [dd, mm] = dm.split('/');
+        setEvIsoDate(`${new Date().getFullYear()}-${mm}-${dd}`);
+      } else {
+        setEvIsoDate('');
+      }
+    } else {
+      setEvIsoDate('');
+    }
+    const hasMen = ev?.hasFeeMen !== undefined ? ev.hasFeeMen : Number(ev?.feeMen || 0) > 0;
+    const hasAv = ev?.hasFeeAv !== undefined ? ev.hasFeeAv : Number(ev?.feeAv || 0) > 0;
+    setEvHasFeeMen(hasMen);
+    setEvFeeMen(ev?.feeMen !== undefined && ev.feeMen !== null ? String(ev.feeMen) : '');
+    setEvHasFeeAv(hasAv);
+    setEvFeeAv(ev?.feeAv !== undefined && ev.feeAv !== null ? String(ev.feeAv) : '');
+  }, [currentPelada?.id, currentPelada?.event]);
 
   if (!currentPelada) return null;
 
@@ -203,9 +242,42 @@ export const BotCommunicationTab: React.FC = () => {
     notify('Mensagem copiada para a área de transferência!');
   };
 
-  const handleEventChange = async (field: string, value: string | number | boolean) => {
-    const nextEvent = { ...(currentPelada.event || {}), [field]: value };
+  const nextGameDayMonth = getNextDayOfWeek(currentPelada.gameDay ?? 3);
+  const draftDayMonth = normalizeEventDayMonth('', evIsoDate);
+  const eventMatchesNextGame = Boolean(draftDayMonth && draftDayMonth === nextGameDayMonth);
+
+  const handleToggleEventActive = async (checked: boolean) => {
+    const nextEvent = { ...(currentPelada.event || {}), isActive: checked };
     await updatePelada(currentPelada.id, { event: nextEvent });
+    notify(checked ? 'Agendamento de evento ativado.' : 'Evento desativado.', 'info');
+  };
+
+  const handleSaveEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingEvent(true);
+    try {
+      const formattedDM = normalizeEventDayMonth('', evIsoDate);
+      await updatePelada(currentPelada.id, {
+        event: {
+          isActive: true,
+          name: evName.trim() || 'Churrasco',
+          description: evDesc.trim(),
+          date: formattedDM,
+          isoDate: evIsoDate,
+          hasFeeMen: evHasFeeMen,
+          feeMen: evHasFeeMen ? Number(evFeeMen || 0) : 0,
+          hasFeeAv: evHasFeeAv,
+          feeAv: evHasFeeAv ? Number(evFeeAv || 0) : 0,
+        },
+      });
+      notify(
+        formattedDM
+          ? `Evento pré-agendado para ${formattedDM}!`
+          : 'Evento salvo com sucesso!'
+      );
+    } finally {
+      setSavingEvent(false);
+    }
   };
 
   return (
@@ -294,20 +366,27 @@ export const BotCommunicationTab: React.FC = () => {
           </button>
         </div>
 
-        {/* Evento / Churrasco Extra */}
-        <div className="pt-5 border-t border-slate-100 space-y-3">
+        {/* Evento / Churrasco Pré-Agendado */}
+        <div className="pt-5 border-t border-slate-100 space-y-4">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <UtensilsCrossed size={16} className="text-amber-600" />
-              <span className="font-semibold text-sm text-slate-900">
-                Evento Extra / Churrasco na Lista
+            <div className="flex items-center gap-2.5">
+              <span className="text-xl leading-none select-none" role="img" aria-label="Churrasco e evento">
+                🍻
               </span>
+              <div>
+                <span className="font-semibold text-sm text-slate-900 block">
+                  Agendamento de Evento / Churrasco
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Entra automaticamente na lista semanal quando a data do jogo bater com o evento
+                </span>
+              </div>
             </div>
-            <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">
+            <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 shrink-0 min-h-[36px] px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 transition-colors">
               <input
                 type="checkbox"
                 checked={Boolean(currentPelada.event?.isActive)}
-                onChange={(e) => handleEventChange('isActive', e.target.checked)}
+                onChange={(e) => handleToggleEventActive(e.target.checked)}
                 className="w-4 h-4 accent-blue-700"
               />
               <span>Ativo</span>
@@ -315,36 +394,159 @@ export const BotCommunicationTab: React.FC = () => {
           </div>
 
           {currentPelada.event?.isActive && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <input
-                type="text"
-                placeholder="Nome (Churrasco)"
-                value={currentPelada.event?.name || ''}
-                onChange={(e) => handleEventChange('name', e.target.value)}
-                className="col-span-2 min-h-[42px] px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-900"
-              />
-              <input
-                type="text"
-                placeholder="Data (ex: 26/12)"
-                value={currentPelada.event?.date || ''}
-                onChange={(e) => handleEventChange('date', e.target.value)}
-                className="col-span-2 min-h-[42px] px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono text-slate-900"
-              />
-              <input
-                type="number"
-                placeholder="Mensalista R$"
-                value={currentPelada.event?.feeMen ?? ''}
-                onChange={(e) => handleEventChange('feeMen', Number(e.target.value))}
-                className="col-span-2 min-h-[42px] px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono text-slate-900"
-              />
-              <input
-                type="number"
-                placeholder="Avulso R$"
-                value={currentPelada.event?.feeAv ?? ''}
-                onChange={(e) => handleEventChange('feeAv', Number(e.target.value))}
-                className="col-span-2 min-h-[42px] px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono text-slate-900"
-              />
-            </div>
+            <form onSubmit={handleSaveEvent} className="space-y-3.5 bg-slate-50/80 border border-slate-200/80 rounded-2xl p-4">
+              {/* Live Date Match Banner */}
+              <div
+                className={`flex items-start gap-2 rounded-xl px-3 py-2.5 text-xs leading-relaxed border ${
+                  eventMatchesNextGame
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : draftDayMonth
+                    ? 'bg-blue-50 border-blue-200 text-blue-900'
+                    : 'bg-white border-slate-200 text-slate-600'
+                }`}
+              >
+                {eventMatchesNextGame ? (
+                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <CalendarDays size={15} className="text-blue-600 shrink-0 mt-0.5" />
+                )}
+                <span>
+                  {eventMatchesNextGame ? (
+                    <>
+                      A data bate com a próxima pelada (<strong>{nextGameDayMonth}</strong>) — o evento <strong>entrará automaticamente</strong> nesta lista!
+                    </>
+                  ) : draftDayMonth ? (
+                    <>
+                      Pré-agendado para <strong>{draftDayMonth}</strong>. A próxima lista é <strong>{nextGameDayMonth}</strong> (sem o evento); quando chegar a lista de <strong>{draftDayMonth}</strong>, ele entra sozinho.
+                    </>
+                  ) : (
+                    <>
+                      Escolha uma data abaixo para pré-agendar, ou deixe em branco para incluir na próxima lista (<strong>{nextGameDayMonth}</strong>).
+                    </>
+                  )}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Nome do evento
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ex: Churrasco Pós-Jogo"
+                    value={evName}
+                    onChange={(e) => setEvName(e.target.value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-900 focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Data do evento {draftDayMonth ? `(${draftDayMonth})` : ''}
+                  </label>
+                  <input
+                    type="date"
+                    value={evIsoDate}
+                    onChange={(e) => setEvIsoDate(e.target.value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-white border border-slate-200 text-sm font-mono text-slate-900 focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Descrição / Observações do evento
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Ex: Carne e acompanhamentos inclusos, cada um leva sua bebida."
+                  value={evDesc}
+                  onChange={(e) => setEvDesc(e.target.value)}
+                  className="w-full p-3 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-blue-600"
+                />
+              </div>
+
+              {/* Optional Fees: Mensalista & Avulso */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
+                  <label className="flex items-center justify-between gap-2 cursor-pointer">
+                    <span className="text-xs font-semibold text-slate-800">
+                      Valor para Mensalista
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={evHasFeeMen}
+                      onChange={(e) => setEvHasFeeMen(e.target.checked)}
+                      className="w-4 h-4 accent-blue-700"
+                    />
+                  </label>
+                  {evHasFeeMen ? (
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
+                        R$
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="0,00"
+                        value={evFeeMen}
+                        onChange={(e) => setEvFeeMen(e.target.value)}
+                        className="w-full min-h-[42px] pl-9 pr-3 rounded-lg bg-slate-50 border border-slate-200 font-mono text-sm font-bold text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-400 py-1.5">
+                      Sem valor definido para mensalista
+                    </p>
+                  )}
+                </div>
+
+                <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2">
+                  <label className="flex items-center justify-between gap-2 cursor-pointer">
+                    <span className="text-xs font-semibold text-slate-800">
+                      Valor para Avulso
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={evHasFeeAv}
+                      onChange={(e) => setEvHasFeeAv(e.target.checked)}
+                      className="w-4 h-4 accent-blue-700"
+                    />
+                  </label>
+                  {evHasFeeAv ? (
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
+                        R$
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="0,00"
+                        value={evFeeAv}
+                        onChange={(e) => setEvFeeAv(e.target.value)}
+                        className="w-full min-h-[42px] pl-9 pr-3 rounded-lg bg-slate-50 border border-slate-200 font-mono text-sm font-bold text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-400 py-1.5">
+                      Sem valor definido para avulso
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingEvent}
+                className={`w-full min-h-[44px] rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 ${accentBtn}`}
+              >
+                <Save size={15} />
+                <span>{savingEvent ? 'Salvando...' : 'Salvar Agendamento do Evento'}</span>
+              </button>
+            </form>
           )}
         </div>
       </section>

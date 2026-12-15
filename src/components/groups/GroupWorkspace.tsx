@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Award,
   Bot,
   Settings,
   Shuffle,
@@ -14,6 +15,7 @@ import { PlayersTab } from '../tabs/PlayersTab';
 import { TeamsTab } from '../tabs/TeamsTab';
 import { FinanceTab } from '../tabs/FinanceTab';
 import { RankingHistoryTab } from '../tabs/RankingHistoryTab';
+import { MvpTab } from '../tabs/MvpTab';
 import { BotCommunicationTab } from '../tabs/BotCommunicationTab';
 import { GroupSettingsSheet } from './GroupSettingsSheet';
 import { PWAInstallButton, SoccerBallIcon, VolleyballIcon } from '../ui/Primitives';
@@ -37,16 +39,25 @@ export const GroupWorkspace: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ManageTab>('jogadores');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  const mvpEnabled = Boolean(currentPelada?.mvpVotingEnabled);
+
+  useEffect(() => {
+    if (activeTab === 'craque' && !mvpEnabled) {
+      setActiveTab('ranking');
+    }
+  }, [activeTab, mvpEnabled]);
+
   const navItems: NavItem[] = useMemo(() => {
     const all: NavItem[] = [
       { id: 'jogadores', label: 'Jogadores', icon: Users },
       { id: 'times', label: 'Times', icon: Shuffle },
       { id: 'financeiro', label: 'Caixa', icon: Wallet, adminOnly: true },
       { id: 'ranking', label: 'Ranking', icon: Trophy },
+      ...(mvpEnabled ? [{ id: 'craque' as ManageTab, label: 'Craque', icon: Award }] : []),
       { id: 'comunicacao', label: 'Bot', icon: Bot, adminOnly: true },
     ];
     return all.filter((item) => !item.adminOnly || isAdmin);
-  }, [isAdmin]);
+  }, [isAdmin, mvpEnabled]);
 
   if (!currentPelada) return null;
 
@@ -182,6 +193,7 @@ export const GroupWorkspace: React.FC = () => {
           {activeTab === 'times' && <TeamsTab onGoToTab={setActiveTab} />}
           {activeTab === 'financeiro' && isAdmin && <FinanceTab />}
           {activeTab === 'ranking' && <RankingHistoryTab />}
+          {activeTab === 'craque' && mvpEnabled && <MvpTab />}
           {activeTab === 'comunicacao' && isAdmin && <BotCommunicationTab />}
         </main>
       </div>

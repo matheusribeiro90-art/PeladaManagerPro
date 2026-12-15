@@ -845,9 +845,17 @@ export const FinanceTab: React.FC = () => {
                         )}
                       </div>
                       {p.debtDetails && p.debtDetails.length > 0 && (
-                        <p className="text-xs text-slate-500 mt-0.5 truncate">
-                          {p.debtDetails.join(' · ')}
-                        </p>
+                        <ul className="mt-1.5 space-y-1">
+                          {p.debtDetails.map((det, idx) => (
+                            <li
+                              key={`${det}-${idx}`}
+                              className="text-xs text-slate-500 leading-snug break-words flex items-start gap-1.5"
+                            >
+                              <span className="text-slate-300 select-none shrink-0">•</span>
+                              <span>{det}</span>
+                            </li>
+                          ))}
+                        </ul>
                       )}
                     </div>
                   </div>
@@ -1116,7 +1124,7 @@ export const FinanceTab: React.FC = () => {
                           onClick={() =>
                             manageMode === 'pay' && handleToggleDetailSelect(idx, liveManagePlayer)
                           }
-                          className="text-left flex-1 truncate"
+                          className="text-left flex-1 leading-snug break-words"
                         >
                           {det}
                         </button>

@@ -1,0 +1,1162 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Ban,
+  Camera,
+  Check,
+  CheckCircle2,
+  Loader2,
+  MonitorPlay,
+  Play,
+  Repeat,
+  RotateCcw,
+  Shuffle,
+  Trash2,
+  Trophy,
+  X,
+  Zap,
+} from 'lucide-react';
+import { usePelada } from '../../context/PeladaContext';
+import { drawBalancedTeams, exportTeamsAsImage } from '../../services/teamBalancer';
+import {
+  getAvulsoPlans,
+  type ManageTab,
+  type SessionPlayerStat,
+  type TeamPlayerSlot,
+} from '../../types/pelada';
+import { BottomSheet } from '../ui/Primitives';
+import { FullscreenScoreboard } from './FullscreenScoreboard';
+
+export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGoToTab }) => {
+  const {
+    currentPelada,
+    peladaPlayers,
+    isAdmin,
+    isVolley,
+    updatePelada,
+    batchUpdatePlayers,
+    notify,
+    askConfirm,
+  } = usePelada();
+
+  const [playersPerTeam, setPlayersPerTeam] = useState(isVolley ? 6 : 5);
+  const [teams, setTeams] = useState<TeamPlayerSlot[][]>([]);
+  const [isMatchActive, setIsMatchActive] = useState(false);
+  const [useScoreboardMode, setUseScoreboardMode] = useState(false);
+  const [isStartModePromptOpen, setIsStartModePromptOpen] = useState(false);
+  const [isScoreboardOpen, setIsScoreboardOpen] = useState(false);
+
+  const [sessionStats, setSessionStats] = useState<Record<string | number, SessionPlayerStat>>({});
+  const [statsHistory, setStatsHistory] = useState<
+    Array<Record<string | number, SessionPlayerStat>>
+  >([]);
+  const [selectedSwap, setSelectedSwap] = useState<{ tIdx: number; pIdx: number } | null>(null);
+  const [swapHistory, setSwapHistory] = useState<TeamPlayerSlot[][][]>([]);
+
+  // Original fast match selector (Time X Time)
+  const [currentMatch, setCurrentMatch] = useState<{ t1: number | ''; t2: number | '' }>({
+    t1: '',
+    t2: '',
+  });
+
+  // Modals / Sheets
+  const [isRulesOpen, setIsRulesOpen] = useState(false);
+  const [ruleP1, setRuleP1] = useState('');
+  const [ruleP2, setRuleP2] = useState('');
+  const [isFinishOpen, setIsFinishOpen] = useState(false);
+  const [confirmedIds, setConfirmedIds] = useState<number[]>([]);
+  const [exportingImg, setExportingImg] = useState(false);
+
+  // Hydrate from cloud/demo activeMatch or draftMatch
+  useEffect(() => {
+    if (!currentPelada) return;
+    if (currentPelada.activeMatch?.teams && currentPelada.activeMatch.teams.length > 0) {
+      setTeams(currentPelada.activeMatch.teams);
+      setSessionStats(currentPelada.activeMatch.sessionPlayerStats || {});
+      setCurrentMatch(currentPelada.activeMatch.currentMatch || { t1: '', t2: '' });
+      setIsMatchActive(true);
+    } else if (currentPelada.draftMatch?.teams && currentPelada.draftMatch.teams.length > 0) {
+      setTeams(currentPelada.draftMatch.teams);
+      setIsMatchActive(false);
+      setCurrentMatch({ t1: '', t2: '' });
+    }
+  }, [currentPelada?.id]);
+
+  if (!currentPelada) return null;
+
+  const activePlayers = useMemo(
+    () => peladaPlayers.filter((p) => p.playingToday),
+    [peladaPlayers]
+  );
+  const incompatibilities = currentPelada.incompatibilities || [];
+  const avulsoPlans = useMemo(() => getAvulsoPlans(currentPelada), [currentPelada]);
+  const isRandomMode = currentPelada.drawMode === 'random';
+
+  const accentBg = isVolley ? 'bg-blue-700' : 'bg-emerald-700';
+  const accentBtn = isVolley
+    ? 'bg-blue-700 hover:bg-blue-800 text-white'
+    : 'bg-emerald-700 hover:bg-emerald-800 text-white';
+  const accentSecBg = isVolley ? 'bg-indigo-600' : 'bg-teal-600';
+  const accentText = isVolley ? 'text-blue-700' : 'text-emerald-700';
+  const accentSoft = isVolley ? 'bg-blue-50 text-blue-800' : 'bg-emerald-50 text-emerald-800';
+
+  const syncMatch = async (
+    nextTeams: TeamPlayerSlot[][],
+    nextMatch: { t1: number | ''; t2: number | '' },
+    nextStats: Record<string | number, SessionPlayerStat>
+  ) => {
+    await updatePelada(currentPelada.id, {
+      activeMatch: {
+        teams: nextTeams,
+        currentMatch: nextMatch,
+        sessionPlayerStats: nextStats,
+        updatedAt: Date.now(),
+      },
+      draftMatch: null,
+    });
+  };
+
+  const handleDraw = async () => {
+    if (activePlayers.length < 2) {
+      notify('Marque pelo menos 2 jogadores presentes na aba Jogadores.', 'error');
+      return;
+    }
+    const drawn = drawBalancedTeams({
+      activePlayers,
+      playersPerTeam,
+      mode: currentPelada.drawMode || 'balanced',
+      incompatibilities,
+    });
+    setTeams(drawn);
+    setSelectedSwap(null);
+    setSwapHistory([]);
+    setStatsHistory([]);
+    setSessionStats({});
+    setCurrentMatch({ t1: '', t2: '' });
+    setIsMatchActive(false);
+
+    await updatePelada(currentPelada.id, {
+      draftMatch: { teams: drawn, updatedAt: Date.now() },
+      activeMatch: null,
+    });
+    notify(`${drawn.length} times sorteados!`);
+  };
+
+  const handleTapSlot = async (tIdx: number, pIdx: number) => {
+    if (!isAdmin) return;
+    if (!selectedSwap) {
+      setSelectedSwap({ tIdx, pIdx });
+      return;
+    }
+    if (selectedSwap.tIdx === tIdx && selectedSwap.pIdx === pIdx) {
+      setSelectedSwap(null);
+      return;
+    }
+
+    const prevCopy = teams.map((t) => [...t]);
+    const nextTeams = teams.map((t) => [...t]);
+    const a = nextTeams[selectedSwap.tIdx][selectedSwap.pIdx];
+    const b = nextTeams[tIdx][pIdx];
+    nextTeams[selectedSwap.tIdx][selectedSwap.pIdx] = b;
+    nextTeams[tIdx][pIdx] = a;
+
+    setSwapHistory((prev) => [...prev.slice(-15), prevCopy]);
+    setTeams(nextTeams);
+    setSelectedSwap(null);
+
+    if (isMatchActive) {
+      await syncMatch(nextTeams, currentMatch, sessionStats);
+    } else {
+      await updatePelada(currentPelada.id, {
+        draftMatch: { teams: nextTeams, updatedAt: Date.now() },
+      });
+    }
+  };
+
+  const undoSwap = async () => {
+    if (swapHistory.length === 0) return;
+    const prev = swapHistory[swapHistory.length - 1];
+    setSwapHistory((h) => h.slice(0, -1));
+    setTeams(prev);
+    setSelectedSwap(null);
+    if (isMatchActive) {
+      await syncMatch(prev, currentMatch, sessionStats);
+    } else {
+      await updatePelada(currentPelada.id, {
+        draftMatch: { teams: prev, updatedAt: Date.now() },
+      });
+    }
+    notify('Troca desfeita.', 'info');
+  };
+
+  const confirmStartSession = async (withScoreboard: boolean) => {
+    setUseScoreboardMode(withScoreboard);
+    setIsStartModePromptOpen(false);
+    setIsMatchActive(true);
+    await syncMatch(teams, currentMatch, sessionStats);
+    notify(
+      withScoreboard
+        ? 'Modo Placar ativado! Selecione os 2 times abaixo para abrir o placar.'
+        : 'Modo Rápido ativado! Selecione os 2 times abaixo para marcar vitórias.'
+    );
+  };
+
+  const selectMatchSide = async (side: 't1' | 't2', teamIdx: number) => {
+    const nextMatch = { ...currentMatch, [side]: teamIdx };
+    setCurrentMatch(nextMatch);
+    if (isMatchActive) {
+      await syncMatch(teams, nextMatch, sessionStats);
+    }
+  };
+
+  const recordMatchResult = async (
+    winnerIdx: number | null,
+    finalScore?: { s1: number; s2: number }
+  ) => {
+    if (currentMatch.t1 === '' || currentMatch.t2 === '' || currentMatch.t1 === currentMatch.t2) {
+      return;
+    }
+
+    const t1 = Number(currentMatch.t1);
+    const t2 = Number(currentMatch.t2);
+
+    const snapshot = JSON.parse(JSON.stringify(sessionStats));
+    const nextStats: Record<string | number, SessionPlayerStat> = JSON.parse(
+      JSON.stringify(sessionStats)
+    );
+
+    const applyToTeam = (idx: number, won: boolean) => {
+      teams[idx].forEach((slot) => {
+        if (slot.isGhost) return;
+        if (!nextStats[slot.id]) {
+          nextStats[slot.id] = { name: slot.name, wins: 0, matches: 0 };
+        }
+        nextStats[slot.id].matches += 1;
+        if (won) nextStats[slot.id].wins += 1;
+      });
+    };
+
+    applyToTeam(t1, winnerIdx === t1);
+    applyToTeam(t2, winnerIdx === t2);
+
+    const clearedMatch = { t1: '' as const, t2: '' as const };
+    setStatsHistory((prev) => [...prev, snapshot]);
+    setSessionStats(nextStats);
+    setCurrentMatch(clearedMatch);
+    setIsScoreboardOpen(false);
+
+    await syncMatch(teams, clearedMatch, nextStats);
+
+    const scoreSuffix = finalScore ? ` (${finalScore.s1}×${finalScore.s2})` : '';
+    if (winnerIdx === null) {
+      notify(`Empate registrado${scoreSuffix}!`);
+    } else {
+      notify(`Vitória do Time ${winnerIdx + 1} registrada${scoreSuffix}!`);
+    }
+  };
+
+  const undoLastMatch = async () => {
+    if (statsHistory.length === 0) return;
+    const prevStats = statsHistory[statsHistory.length - 1];
+    setStatsHistory((h) => h.slice(0, -1));
+    setSessionStats(prevStats);
+    await syncMatch(teams, currentMatch, prevStats);
+    notify('Último placar desfeito.', 'info');
+  };
+
+  const handleClearDraft = async () => {
+    setTeams([]);
+    setSelectedSwap(null);
+    setSwapHistory([]);
+    await updatePelada(currentPelada.id, { draftMatch: null });
+  };
+
+  const handleCancelAll = () => {
+    askConfirm({
+      title: 'Cancelar e sair do jogo?',
+      message: 'O histórico de partidas desta sessão não será salvo.',
+      confirmLabel: 'Cancelar Tudo',
+      danger: true,
+      onConfirm: async () => {
+        setTeams([]);
+        setIsMatchActive(false);
+        setIsScoreboardOpen(false);
+        setSessionStats({});
+        setStatsHistory([]);
+        setCurrentMatch({ t1: '', t2: '' });
+        setSelectedSwap(null);
+        await updatePelada(currentPelada.id, { activeMatch: null, draftMatch: null });
+        notify('Sessão cancelada.', 'info');
+      },
+    });
+  };
+
+  const openFinishSheet = () => {
+    const presentIds = peladaPlayers.filter((p) => p.playingToday).map((p) => p.id);
+    setConfirmedIds(presentIds);
+    setIsFinishOpen(true);
+  };
+
+  const finishPeladaSession = async () => {
+    const todayStr = new Date().toLocaleDateString('pt-BR');
+    const currentMonthStr = new Date().toLocaleString('pt-BR', { month: 'long' });
+
+    const playerStatsForHistory: Record<string | number, SessionPlayerStat> = {};
+    peladaPlayers.forEach((p) => {
+      if (confirmedIds.includes(p.id)) {
+        playerStatsForHistory[p.id] = {
+          name: p.name,
+          wins: sessionStats[p.id]?.wins || 0,
+          matches: sessionStats[p.id]?.matches || 0,
+        };
+      }
+    });
+
+    const newHistoryItem = {
+      id: Date.now(),
+      date: todayStr,
+      mode: currentPelada.drawMode || 'balanced',
+      playerStats: playerStatsForHistory,
+      confirmedIds,
+    };
+
+    await updatePelada(currentPelada.id, {
+      history: [newHistoryItem, ...(currentPelada.history || [])],
+      activeMatch: null,
+      draftMatch: null,
+    });
+
+    const updatedPlayers = peladaPlayers
+      .filter((p) => confirmedIds.includes(p.id))
+      .map((p) => {
+        const pSess = sessionStats[p.id] || { wins: 0, matches: 0 };
+        let debt = Number(p.debt || 0);
+        const debtDetails = [...(p.debtDetails || [])];
+
+        if (p.admStatus !== 'adm-isento') {
+          let charge = 0;
+          if (p.type === 'mensalista' && !p.hasPlayedThisMonth) {
+            charge = Number(currentPelada.monthlyFee || 0);
+            if (charge > 0) {
+              debtDetails.push(`Mensalidade (R$ ${charge.toFixed(2)}): ${currentMonthStr}`);
+            }
+          } else if (p.type !== 'mensalista') {
+            const plan = avulsoPlans.find((pl) => pl.id === p.type);
+            if (plan && plan.fee > 0) {
+              charge = Number(plan.fee);
+              debtDetails.push(`${plan.name} (R$ ${charge.toFixed(2)}): ${todayStr}`);
+            }
+          }
+          debt += charge;
+        }
+
+        return {
+          ...p,
+          wins: Number(p.wins || 0) + pSess.wins,
+          matches: Number(p.matches || 0) + pSess.matches,
+          debt,
+          debtDetails,
+          paid: debt === 0,
+          hasPlayedThisMonth: true,
+        };
+      });
+
+    await batchUpdatePlayers(updatedPlayers);
+
+    setIsFinishOpen(false);
+    setIsMatchActive(false);
+    setTeams([]);
+    setSessionStats({});
+    setStatsHistory([]);
+    setCurrentMatch({ t1: '', t2: '' });
+    notify('Pelada encerrada! Dados salvos e cobranças geradas no Caixa.');
+    onGoToTab('ranking');
+  };
+
+  const handleShareImage = async () => {
+    if (teams.length === 0) return;
+    setExportingImg(true);
+    try {
+      const blob = await exportTeamsAsImage(
+        currentPelada.name,
+        currentPelada.sport,
+        teams,
+        false
+      );
+      if (!blob) return;
+
+      const file = new File(
+        [blob],
+        `times-${currentPelada.name.toLowerCase().replace(/\s+/g, '-')}.png`,
+        { type: 'image/png' }
+      );
+
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: `Times — ${currentPelada.name}`,
+        });
+      } else {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = file.name;
+        link.click();
+        URL.revokeObjectURL(url);
+        notify('Imagem da escalação baixada!');
+      }
+    } finally {
+      setExportingImg(false);
+    }
+  };
+
+  const handleAddRule = async () => {
+    if (!ruleP1 || !ruleP2 || ruleP1 === ruleP2) {
+      notify('Selecione dois jogadores diferentes.', 'error');
+      return;
+    }
+    const next = [...incompatibilities, { p1: Number(ruleP1), p2: Number(ruleP2) }];
+    await updatePelada(currentPelada.id, { incompatibilities: next });
+    setRuleP1('');
+    setRuleP2('');
+    notify('Regra de separação salva!');
+  };
+
+  const handleRemoveRule = async (idx: number) => {
+    const next = incompatibilities.filter((_, i) => i !== idx);
+    await updatePelada(currentPelada.id, { incompatibilities: next });
+    notify('Regra removida.', 'info');
+  };
+
+  const firstName = (fullName?: string) =>
+    String(fullName || '')
+      .trim()
+      .split(/\s+/)[0];
+
+  const gridColsClass =
+    teams.length === 2
+      ? 'grid-cols-2'
+      : teams.length === 4
+      ? 'grid-cols-2 sm:grid-cols-4'
+      : 'grid-cols-3';
+
+  const hasValidMatchup =
+    currentMatch.t1 !== '' &&
+    currentMatch.t2 !== '' &&
+    currentMatch.t1 !== currentMatch.t2;
+
+  return (
+    <div className="space-y-4">
+      {/* Draw Configuration Card (shown when no active match is running) */}
+      {!isMatchActive && (
+        <section className="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center justify-between sm:justify-start gap-4">
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">Presentes</p>
+              <p className={`font-mono tabular-nums text-lg font-bold ${accentText}`}>
+                {activePlayers.length} jog
+              </p>
+            </div>
+
+            <div className="h-8 w-px bg-slate-200" />
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-medium text-slate-500">Por time:</span>
+              <div className="inline-flex items-center rounded-xl bg-slate-100 p-0.5">
+                {[4, 5, 6, 7].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setPlayersPerTeam(n)}
+                    className={`min-w-[34px] min-h-[34px] rounded-lg font-mono text-xs font-bold transition-colors ${
+                      playersPerTeam === n
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setIsRulesOpen(true)}
+                className="min-h-[42px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Ban size={14} />
+                <span>Regras ({incompatibilities.length})</span>
+              </button>
+            )}
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={handleDraw}
+                className={`flex-1 sm:flex-none min-h-[42px] px-4 rounded-xl font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${accentBtn}`}
+              >
+                <Shuffle size={15} />
+                <span>
+                  {teams.length > 0
+                    ? 'Resortear'
+                    : isRandomMode
+                    ? 'Sortear Aleatório'
+                    : 'Sortear Equilibrado'}
+                </span>
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Drawn Teams & Live Match Section */}
+      {teams.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-8 sm:p-10 text-center">
+          <div
+            className={`w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-4 ${accentSoft}`}
+          >
+            <Shuffle size={26} />
+          </div>
+          <h3 className="font-display text-xl font-bold text-slate-900">
+            Pronto para sortear os times
+          </h3>
+          <p className="text-sm text-slate-500 mt-1.5 max-w-md mx-auto leading-relaxed">
+            Os times aparecem lado a lado em formato compacto, sem expor notas, para trocar jogadores com 1 toque e usar o celular como placar em quadra.
+          </p>
+        </div>
+      ) : (
+        <section className="bg-white rounded-2xl border border-slate-200/80 p-3 sm:p-4 space-y-3.5">
+          {/* Header Row */}
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <div>
+              <h2 className={`font-display text-base font-bold ${accentText}`}>
+                Equipes Abertas
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Toque em dois jogadores para trocar de time instantaneamente.
+              </p>
+            </div>
+            {swapHistory.length > 0 && isAdmin && (
+              <button
+                type="button"
+                onClick={undoSwap}
+                className="min-h-[36px] px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+              >
+                <RotateCcw size={13} />
+                <span>Desfazer</span>
+              </button>
+            )}
+          </div>
+
+          {/* Ultra-Compact Side-by-Side Teams Board (NO stars, NO rating sums) */}
+          <div className="bg-slate-50 rounded-xl border border-slate-200/70 p-2 sm:p-3">
+            <div className="flex items-center justify-between mb-2 px-1">
+              <span className="font-display text-xs sm:text-sm font-bold text-slate-800 truncate">
+                {currentPelada.name}
+              </span>
+              <span className="text-[11px] font-mono tabular-nums text-slate-500 shrink-0">
+                {new Date().toLocaleDateString('pt-BR')} · {activePlayers.length} jog
+              </span>
+            </div>
+
+            <div className={`grid ${gridColsClass} gap-1.5 sm:gap-2.5 text-left`}>
+              {teams.map((team, tIdx) => {
+                const realCount = team.filter((p) => !p.isGhost).length;
+                return (
+                  <div
+                    key={tIdx}
+                    className="bg-white border border-slate-200/80 rounded-xl overflow-hidden"
+                  >
+                    <div
+                      className={`px-2 py-1.5 flex items-center justify-between text-white font-display font-bold text-xs ${accentBg}`}
+                    >
+                      <span>T{tIdx + 1}</span>
+                      <span className="font-mono tabular-nums text-[11px] opacity-90">
+                        {realCount}
+                      </span>
+                    </div>
+
+                    <div className="p-1 space-y-0.5">
+                      {team.map((slot, pIdx) => {
+                        const isSel =
+                          selectedSwap?.tIdx === tIdx && selectedSwap?.pIdx === pIdx;
+
+                        if (slot.isGhost) {
+                          return (
+                            <button
+                              key={`${slot.id}_${pIdx}`}
+                              type="button"
+                              onClick={() => handleTapSlot(tIdx, pIdx)}
+                              className={`w-full min-h-[30px] sm:min-h-[34px] px-1.5 rounded-lg flex items-center justify-start transition-colors border ${
+                                isSel
+                                  ? 'bg-amber-50 border-amber-400'
+                                  : 'bg-slate-50 border-transparent hover:border-slate-200'
+                              }`}
+                            >
+                              <span className="text-[10px] sm:text-xs font-medium text-slate-400 truncate">
+                                + Vaga
+                              </span>
+                            </button>
+                          );
+                        }
+
+                        const pStats = sessionStats[slot.id];
+
+                        return (
+                          <button
+                            key={`${slot.id}_${pIdx}`}
+                            type="button"
+                            onClick={() => handleTapSlot(tIdx, pIdx)}
+                            className={`w-full min-h-[30px] sm:min-h-[34px] px-1.5 rounded-lg flex items-center justify-between gap-1 transition-colors border ${
+                              isSel
+                                ? 'bg-amber-100 border-amber-500 ring-1 ring-amber-400'
+                                : selectedSwap
+                                ? 'bg-white border-transparent hover:bg-blue-50/70'
+                                : 'bg-white border-transparent hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                  slot.gender === 'F' ? 'bg-rose-400' : 'bg-blue-400'
+                                }`}
+                              />
+                              <span className="text-[11px] sm:text-xs font-semibold text-slate-800 truncate leading-tight">
+                                {firstName(slot.name)}
+                              </span>
+                              {slot.isSpecial && (
+                                <span
+                                  className="text-[9px] font-mono font-bold text-slate-500 shrink-0"
+                                  title={isVolley ? 'Líbero' : 'Goleiro'}
+                                >
+                                  {isVolley ? 'L' : 'G'}
+                                </span>
+                              )}
+                            </div>
+
+                            {isMatchActive && (
+                              <span
+                                className={`font-mono tabular-nums text-[10px] font-bold shrink-0 ${
+                                  pStats && pStats.wins > 0
+                                    ? 'text-emerald-700'
+                                    : 'text-slate-400'
+                                }`}
+                              >
+                                {pStats?.wins || 0}V
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Floating Swap Indicator Bar */}
+          {selectedSwap && teams[selectedSwap.tIdx]?.[selectedSwap.pIdx] && (
+            <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white pl-4 pr-2 py-2 rounded-full shadow-xl z-50 text-xs font-semibold flex items-center gap-2.5 border border-slate-700">
+              <Repeat size={14} className="text-amber-400 shrink-0" />
+              <span className="whitespace-nowrap">
+                Trocando {firstName(teams[selectedSwap.tIdx][selectedSwap.pIdx].name)}...
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedSwap(null)}
+                aria-label="Cancelar troca"
+                className="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {/* Pre-Match Actions OR Active Session Launcher */}
+          {!isMatchActive ? (
+            <div className="space-y-2.5 pt-1">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleShareImage}
+                  disabled={exportingImg}
+                  className="flex-1 min-h-[46px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+                >
+                  {exportingImg ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <Camera size={16} />
+                  )}
+                  <span>Imagem</span>
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setIsStartModePromptOpen(true)}
+                    className="flex-[2] min-h-[46px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Play size={16} />
+                    <span>Iniciar Jogos</span>
+                  </button>
+                )}
+              </div>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={handleClearDraft}
+                  className="w-full py-2 text-xs font-semibold text-slate-400 hover:text-red-600 transition-colors"
+                >
+                  Apagar sorteio atual
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="pt-3 border-t border-dashed border-slate-200 space-y-4">
+              {/* Header + Mode Switcher (Placar | Rápido) + Undo */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3
+                  className={`font-display text-sm font-bold flex items-center gap-1.5 ${accentText}`}
+                >
+                  {useScoreboardMode ? <MonitorPlay size={16} /> : <Zap size={16} />}
+                  <span>
+                    {useScoreboardMode ? 'Próxima Partida (Modo Placar)' : 'Lançamento Rápido'}
+                  </span>
+                </h3>
+
+                <div className="flex items-center gap-1.5">
+                  {isAdmin && (
+                    <div className="inline-flex p-0.5 bg-slate-100 rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() => setUseScoreboardMode(true)}
+                        className={`px-2.5 min-h-[32px] rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                          useScoreboardMode
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        Placar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUseScoreboardMode(false)}
+                        className={`px-2.5 min-h-[32px] rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                          !useScoreboardMode
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        Rápido
+                      </button>
+                    </div>
+                  )}
+
+                  {statsHistory.length > 0 && isAdmin && (
+                    <button
+                      type="button"
+                      onClick={undoLastMatch}
+                      className="min-h-[34px] px-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                    >
+                      <RotateCcw size={12} />
+                      <span>Desfazer ({statsHistory.length})</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Team 1 X Team 2 Side-by-Side Picker */}
+              {isAdmin && (
+                <>
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex-1 flex flex-col gap-1.5">
+                      {teams.map((teamData, i) => {
+                        const previewNames = teamData
+                          .filter((p) => !p.isGhost)
+                          .slice(0, 3)
+                          .map((p) => firstName(p.name))
+                          .join(', ');
+                        const active = currentMatch.t1 === i;
+                        return (
+                          <button
+                            key={`t1-${i}`}
+                            type="button"
+                            onClick={() => selectMatchSide('t1', i)}
+                            className={`w-full min-h-[46px] px-2.5 py-1.5 rounded-xl flex flex-col items-center justify-center transition-all border ${
+                              active
+                                ? `${accentBg} border-transparent text-white shadow-xs`
+                                : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                            }`}
+                          >
+                            <span className="font-display font-bold text-xs">Time {i + 1}</span>
+                            <span
+                              className={`text-[10px] truncate w-full text-center ${
+                                active ? 'text-white/85' : 'text-slate-400'
+                              }`}
+                            >
+                              {previewNames}
+                              {teamData.filter((p) => !p.isGhost).length > 3 ? '...' : ''}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <span className="font-display font-extrabold text-slate-300 text-base shrink-0">
+                      X
+                    </span>
+
+                    <div className="flex-1 flex flex-col gap-1.5">
+                      {teams.map((teamData, i) => {
+                        const previewNames = teamData
+                          .filter((p) => !p.isGhost)
+                          .slice(0, 3)
+                          .map((p) => firstName(p.name))
+                          .join(', ');
+                        const active = currentMatch.t2 === i;
+                        return (
+                          <button
+                            key={`t2-${i}`}
+                            type="button"
+                            onClick={() => selectMatchSide('t2', i)}
+                            className={`w-full min-h-[46px] px-2.5 py-1.5 rounded-xl flex flex-col items-center justify-center transition-all border ${
+                              active
+                                ? `${accentSecBg} border-transparent text-white shadow-xs`
+                                : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                            }`}
+                          >
+                            <span className="font-display font-bold text-xs">Time {i + 1}</span>
+                            <span
+                              className={`text-[10px] truncate w-full text-center ${
+                                active ? 'text-white/85' : 'text-slate-400'
+                              }`}
+                            >
+                              {previewNames}
+                              {teamData.filter((p) => !p.isGhost).length > 3 ? '...' : ''}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Action Box when 2 teams are picked */}
+                  {hasValidMatchup ? (
+                    useScoreboardMode ? (
+                      <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setIsScoreboardOpen(true)}
+                          className={`w-full min-h-[50px] px-4 rounded-xl font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-xs ${accentBtn}`}
+                        >
+                          <MonitorPlay size={18} />
+                          <span>
+                            Abrir Placar: Time {Number(currentMatch.t1) + 1} × Time{' '}
+                            {Number(currentMatch.t2) + 1}
+                          </span>
+                        </button>
+                        <div className="flex items-center justify-center gap-3 text-xs text-slate-500">
+                          <span>Ou marcar direto:</span>
+                          <button
+                            type="button"
+                            onClick={() => recordMatchResult(Number(currentMatch.t1))}
+                            className="font-semibold text-slate-700 hover:underline"
+                          >
+                            Venceu T{Number(currentMatch.t1) + 1}
+                          </button>
+                          <span aria-hidden="true">·</span>
+                          <button
+                            type="button"
+                            onClick={() => recordMatchResult(Number(currentMatch.t2))}
+                            className="font-semibold text-slate-700 hover:underline"
+                          >
+                            Venceu T{Number(currentMatch.t2) + 1}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2.5">
+                        <p className="text-xs font-semibold text-slate-600 text-center">
+                          Quem venceu Time {Number(currentMatch.t1) + 1} × Time{' '}
+                          {Number(currentMatch.t2) + 1}?
+                        </p>
+                        <div
+                          className={`grid ${!isVolley ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => recordMatchResult(Number(currentMatch.t1))}
+                            className={`min-h-[46px] px-3 rounded-xl font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors ${accentBtn}`}
+                          >
+                            <Trophy size={14} />
+                            <span>Venceu T{Number(currentMatch.t1) + 1}</span>
+                          </button>
+                          {!isVolley && (
+                            <button
+                              type="button"
+                              onClick={() => recordMatchResult(null)}
+                              className="min-h-[46px] px-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs"
+                            >
+                              Empate
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => recordMatchResult(Number(currentMatch.t2))}
+                            className={`min-h-[46px] px-3 rounded-xl font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors ${accentBtn}`}
+                          >
+                            <Trophy size={14} />
+                            <span>Venceu T{Number(currentMatch.t2) + 1}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  ) : (
+                    <p className="text-xs text-slate-400 text-center">
+                      {useScoreboardMode
+                        ? 'Escolha os dois times acima para abrir o placar em tela cheia.'
+                        : 'Toque nos dois times que estão jogando para marcar a vitória.'}
+                    </p>
+                  )}
+
+                  {/* Footer Actions */}
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleShareImage}
+                      disabled={exportingImg}
+                      aria-label="Baixar imagem dos times"
+                      className="min-w-[48px] min-h-[46px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center justify-center disabled:opacity-60"
+                    >
+                      {exportingImg ? (
+                        <Loader2 size={17} className="animate-spin" />
+                      ) : (
+                        <Camera size={17} />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openFinishSheet}
+                      className="flex-1 min-h-[46px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm inline-flex items-center justify-center gap-2"
+                    >
+                      <CheckCircle2 size={17} />
+                      <span>Encerrar e Salvar</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleCancelAll}
+                    className="w-full py-1.5 text-xs font-semibold text-slate-400 hover:text-red-600 transition-colors"
+                  >
+                    Cancelar Tudo (Sair do Jogo)
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Choice Sheet when clicking "Iniciar Jogos": Modo Placar vs Modo Rápido */}
+      <BottomSheet
+        open={isStartModePromptOpen}
+        onClose={() => setIsStartModePromptOpen(false)}
+        title="Começar em Modo Placar?"
+        subtitle="Você pode alternar entre os dois modos a qualquer momento"
+      >
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() => confirmStartSession(true)}
+            className="w-full p-4 rounded-2xl border-2 border-blue-600 bg-blue-50/70 hover:bg-blue-50 text-left flex items-start gap-3.5 transition-colors"
+          >
+            <div className="w-11 h-11 rounded-xl bg-blue-700 text-white flex items-center justify-center shrink-0">
+              <MonitorPlay size={22} />
+            </div>
+            <div className="min-w-0">
+              <p className="font-display text-base font-bold text-slate-900">
+                Sim, usar Modo Placar no Celular
+              </p>
+              <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                A cada partida o celular vira um placar gigante em tela cheia (15 pts vai a 2, 15 direto, 25 pts ou livre). Ao tocar em &ldquo;Acabou&rdquo;, registra a vitória e volta pros times.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => confirmStartSession(false)}
+            className="w-full p-4 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-left flex items-start gap-3.5 transition-colors"
+          >
+            <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+              <Zap size={22} />
+            </div>
+            <div className="min-w-0">
+              <p className="font-display text-base font-bold text-slate-900">
+                Não, apenas Modo Rápido
+              </p>
+              <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                Escolhe Time × Time na tela e marca o vencedor diretamente em um toque, sem contador de pontos.
+              </p>
+            </div>
+          </button>
+        </div>
+      </BottomSheet>
+
+      {/* Fullscreen Interactive Scoreboard */}
+      {hasValidMatchup && (
+        <FullscreenScoreboard
+          open={isScoreboardOpen}
+          isVolley={isVolley}
+          team1Idx={Number(currentMatch.t1)}
+          team2Idx={Number(currentMatch.t2)}
+          team1Players={teams[Number(currentMatch.t1)] || []}
+          team2Players={teams[Number(currentMatch.t2)] || []}
+          onCloseWithoutSaving={() => setIsScoreboardOpen(false)}
+          onFinishMatch={(winnerIdx, finalScore) => recordMatchResult(winnerIdx, finalScore)}
+        />
+      )}
+
+      {/* Incompatibility Rules BottomSheet */}
+      <BottomSheet
+        open={isRulesOpen}
+        onClose={() => setIsRulesOpen(false)}
+        title="Regras de Separação"
+        subtitle="Evita que dois jogadores caiam no mesmo time no sorteio"
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <select
+              value={ruleP1}
+              onChange={(e) => setRuleP1(e.target.value)}
+              className="min-h-[46px] px-3 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
+            >
+              <option value="">Jogador 1...</option>
+              {peladaPlayers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={ruleP2}
+              onChange={(e) => setRuleP2(e.target.value)}
+              className="min-h-[46px] px-3 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
+            >
+              <option value="">Jogador 2...</option>
+              {peladaPlayers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={handleAddRule}
+            className={`w-full min-h-[46px] rounded-xl font-semibold text-sm ${accentBtn}`}
+          >
+            Adicionar Regra
+          </button>
+
+          <div className="divide-y divide-slate-100 border-t border-slate-100 pt-2">
+            {incompatibilities.length === 0 ? (
+              <p className="text-xs text-slate-500 text-center py-4">
+                Nenhuma regra configurada.
+              </p>
+            ) : (
+              incompatibilities.map((rule, idx) => {
+                const n1 =
+                  peladaPlayers.find((p) => Number(p.id) === Number(rule.p1))?.name || 'Jogador';
+                const n2 =
+                  peladaPlayers.find((p) => Number(p.id) === Number(rule.p2))?.name || 'Jogador';
+                return (
+                  <div key={idx} className="flex items-center justify-between py-2.5 text-sm">
+                    <span className="text-slate-800 font-medium">
+                      {n1} <span className="text-slate-400">×</span> {n2}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveRule(idx)}
+                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </BottomSheet>
+
+      {/* Finish Match & Presence Confirmation BottomSheet */}
+      <BottomSheet
+        open={isFinishOpen}
+        onClose={() => setIsFinishOpen(false)}
+        title="Confirmar Presenças e Encerrar"
+        subtitle="Apenas os marcados entrarão no Histórico e no Caixa"
+        footer={
+          <button
+            type="button"
+            onClick={() =>
+              askConfirm({
+                title: 'Encerrar pelada de hoje?',
+                message: `Serão salvos os resultados de ${confirmedIds.length} jogadores e geradas as cobranças pendentes no Caixa.`,
+                confirmLabel: 'Encerrar e Salvar',
+                onConfirm: finishPeladaSession,
+              })
+            }
+            className="w-full min-h-[48px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm flex items-center justify-center gap-2"
+          >
+            <CheckCircle2 size={18} />
+            <span>Gravar no Histórico ({confirmedIds.length} presentes)</span>
+          </button>
+        }
+      >
+        <div className="divide-y divide-slate-100">
+          {peladaPlayers.map((p) => {
+            const checked = confirmedIds.includes(p.id);
+            const st = sessionStats[p.id];
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() =>
+                  setConfirmedIds((prev) =>
+                    prev.includes(p.id) ? prev.filter((id) => id !== p.id) : [...prev, p.id]
+                  )
+                }
+                className="w-full min-h-[48px] py-2.5 flex items-center justify-between text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 ${
+                      checked
+                        ? 'bg-emerald-700 border-emerald-700 text-white'
+                        : 'border-slate-300 text-transparent'
+                    }`}
+                  >
+                    <Check size={14} strokeWidth={3} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 truncate">{p.name}</p>
+                    <p className="text-xs text-slate-500">
+                      {p.type === 'mensalista' ? 'Mensalista' : 'Avulso'}
+                      {st ? ` · ${st.wins}V em ${st.matches}J` : ''}
+                    </p>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </BottomSheet>
+    </div>
+  );
+};

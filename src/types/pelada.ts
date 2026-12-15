@@ -1,0 +1,207 @@
+export type SportType = 'volei' | 'futebol';
+export type DrawMode = 'balanced' | 'random';
+export type GenderType = 'M' | 'F';
+export type AdmStatus = 'normal' | 'adm-isento';
+
+export interface AvulsoPlan {
+  id: string;
+  name: string;
+  fee: number;
+}
+
+export interface IncompatibilityRule {
+  p1: number | string;
+  p2: number | string;
+}
+
+export interface ExpenseItem {
+  id: number;
+  desc: string;
+  amount: number;
+  date: string;
+}
+
+export interface PaymentLogItem {
+  id: number;
+  playerId: number;
+  playerName: string;
+  amount: number;
+  date: string;
+  method?: string;
+  detailsPaid?: string[];
+  type?: string;
+}
+
+export interface SessionPlayerStat {
+  name: string;
+  wins: number;
+  matches: number;
+}
+
+export interface MatchHistoryItem {
+  id: number;
+  date: string;
+  mode: DrawMode;
+  playerStats: Record<string | number, SessionPlayerStat>;
+  confirmedIds: Array<number | string>;
+}
+
+export interface PeladaEvent {
+  isActive?: boolean;
+  name?: string;
+  date?: string;
+  feeMen?: number;
+  feeAv?: number;
+}
+
+export interface TeamPlayerSlot {
+  id: number | string;
+  name: string;
+  rating?: number;
+  gender?: GenderType;
+  isSpecial?: boolean;
+  type?: string;
+  isGhost?: boolean;
+}
+
+export interface ActiveMatchState {
+  teams?: TeamPlayerSlot[][];
+  currentMatch?: { t1: number | ''; t2: number | '' };
+  sessionPlayerStats?: Record<string | number, SessionPlayerStat>;
+  updatedAt?: number;
+}
+
+export interface Pelada {
+  id: number;
+  name: string;
+  sport: SportType;
+  ownerId: string;
+  members: string[];
+  admins: string[];
+  inviteCode: string;
+  adminCode: string;
+  drawMode?: DrawMode;
+  gameDay?: number;
+  startTime?: string;
+  endTime?: string;
+  location?: string;
+  court?: string;
+  maxPlayers?: number;
+  monthlyFee?: number;
+  sessionFee?: number;
+  sessionFee2h?: number;
+  sessionFee3h?: number;
+  hasTwoAvulsos?: boolean;
+  avulsoPlans?: AvulsoPlan[];
+  paymentMethod?: string;
+  dropoutPenaltyActive?: boolean;
+  dropoutPenaltyHours?: number;
+  dropoutPenaltyFee?: number;
+  gkPenaltyActive?: boolean;
+  gkPenaltyHours?: number;
+  gkPenaltyFee?: number;
+  incompatibilities?: IncompatibilityRule[];
+  expenses?: ExpenseItem[];
+  paymentLog?: PaymentLogItem[];
+  history?: MatchHistoryItem[];
+  activeMatch?: ActiveMatchState | null;
+  draftMatch?: { teams?: TeamPlayerSlot[][]; updatedAt?: number } | null;
+  event?: PeladaEvent;
+  whatsappJid?: string;
+  botSendTime?: string;
+  botDaysWeekly?: number;
+  botDaysRenewal?: number;
+}
+
+export interface Player {
+  id: number;
+  peladaId: number;
+  name: string;
+  type: string; // 'mensalista' or AvulsoPlan.id
+  rating: number;
+  gender: GenderType;
+  isSpecial?: boolean; // Líbero (Vôlei) or Goleiro (Futebol)
+  admStatus?: AdmStatus;
+  playingToday?: boolean;
+  hasPlayedThisMonth?: boolean;
+  debt?: number;
+  debtDetails?: string[];
+  paid?: boolean;
+  wins?: number;
+  matches?: number;
+}
+
+export interface AppUser {
+  uid: string;
+  email: string;
+  displayName?: string;
+  isDemo?: boolean;
+}
+
+export type ManageTab = 'jogadores' | 'times' | 'financeiro' | 'ranking' | 'comunicacao';
+
+export interface ToastMessage {
+  id: string;
+  message: string;
+  variant: 'success' | 'error' | 'info';
+}
+
+export const DAYS_OF_WEEK = [
+  'Domingo',
+  'Segunda-feira',
+  'Terça-feira',
+  'Quarta-feira',
+  'Quinta-feira',
+  'Sexta-feira',
+  'Sábado',
+] as const;
+
+export function getAvulsoPlans(pelada?: Pelada | null): AvulsoPlan[] {
+  if (!pelada) return [];
+  if (pelada.avulsoPlans && pelada.avulsoPlans.length > 0) {
+    return pelada.avulsoPlans;
+  }
+  if (pelada.hasTwoAvulsos) {
+    return [
+      { id: 'avulso2h', name: 'Avulso 2H', fee: Number(pelada.sessionFee2h || 0) },
+      { id: 'avulso3h', name: 'Avulso 3H', fee: Number(pelada.sessionFee3h || 0) },
+    ];
+  }
+  return [
+    {
+      id: 'avulso',
+      name: 'Avulso',
+      fee: Number(pelada.sessionFee || pelada.sessionFee2h || 0),
+    },
+  ];
+}
+
+export function getNextDayOfWeek(dayOfWeek: number): string {
+  const today = new Date();
+  const currentDay = today.getDay();
+  let daysUntilNext = dayOfWeek - currentDay;
+  if (daysUntilNext <= 0) {
+    daysUntilNext += 7;
+  }
+  const nextDate = new Date(today);
+  nextDate.setDate(today.getDate() + daysUntilNext);
+  const day = String(nextDate.getDate()).padStart(2, '0');
+  const month = String(nextDate.getMonth() + 1).padStart(2, '0');
+  return `${day}/${month}`;
+}
+
+export function formatCurrency(value: number): string {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(Number(value || 0));
+}
+
+export function generateInviteCode(length = 6): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let result = '';
+  for (let i = 0; i < length; i++) {
+    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return result;
+}

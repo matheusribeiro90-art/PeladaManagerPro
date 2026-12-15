@@ -1,0 +1,6 @@
+{
+  "name": "Pelada Manager",
+  "description": "Gestão profissional de peladas de vôlei e futebol: jogadores, sorteio equilibrado de times, placar ao vivo, caixa financeiro, ranking e integração com bot de WhatsApp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

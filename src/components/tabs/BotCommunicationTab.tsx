@@ -4,6 +4,7 @@ import {
   CalendarClock,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   Copy,
   KeyRound,
   Link2,
@@ -13,7 +14,7 @@ import {
   RefreshCw,
   Save,
   Send,
-  ShieldAlert,
+  Settings2,
 } from 'lucide-react';
 import { usePelada } from '../../context/PeladaContext';
 import { auth, DEFAULT_BOT_URL } from '../../services/firebase';
@@ -44,6 +45,7 @@ export const BotCommunicationTab: React.FC = () => {
   const [qrCode, setQrCode] = useState<string | null>(null);
   const [groups, setGroups] = useState<BotGroupItem[]>([]);
   const [fetchingGroups, setFetchingGroups] = useState(false);
+  const [showAdvancedBot, setShowAdvancedBot] = useState(false);
 
   const [customMsg, setCustomMsg] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -561,7 +563,7 @@ export const BotCommunicationTab: React.FC = () => {
               </div>
               <div>
                 <h3 className="font-display text-base font-bold text-slate-900">
-                  Conexão bot-volei
+                  WhatsApp Automático
                 </h3>
                 <p className="text-xs text-slate-500">
                   {botStatus === 'connected'
@@ -570,49 +572,12 @@ export const BotCommunicationTab: React.FC = () => {
                     ? 'Aguardando leitura do QR Code'
                     : botStatus === 'loading'
                     ? 'Comunicando com o servidor...'
-                    : 'Desconectado'}
+                    : 'Pronto para conectar com sua conta'}
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Local credential fields (never hardcoded in bundle!) */}
-          <div className="space-y-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1">
-                <Link2 size={13} className="text-slate-400" />
-                <span>URL do servidor (Render)</span>
-              </label>
-              <input
-                type="url"
-                value={botUrl}
-                onChange={(e) => saveBotCredentials(e.target.value, botKey)}
-                placeholder="https://bot-volei-ifyu.onrender.com"
-                className="w-full min-h-[44px] px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono text-slate-800"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1">
-                <KeyRound size={13} className="text-slate-400" />
-                <span>Chave da API (opcional — apenas para servidor legado)</span>
-              </label>
-              <input
-                type="password"
-                value={botKey}
-                onChange={(e) => saveBotCredentials(botUrl, e.target.value)}
-                placeholder="Deixe vazio se o bot já valida token Firebase"
-                className="w-full min-h-[44px] px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono text-slate-800"
-              />
-            </div>
-
-            <div className="flex items-start gap-2 text-[11px] text-emerald-900 bg-emerald-50 border border-emerald-100 rounded-xl p-3 leading-relaxed">
-              <ShieldAlert size={15} className="shrink-0 mt-0.5 text-emerald-700" />
-              <span>
-                O app já envia automaticamente o <strong>token do seu login Firebase</strong> para o bot. A chave acima só é necessária enquanto o seu servidor no Render ainda exigir <code>x-api-key</code>.
-              </span>
-            </div>
-          </div>
 
           <div className="flex flex-wrap gap-2">
             {botStatus !== 'connected' ? (
@@ -645,6 +610,56 @@ export const BotCommunicationTab: React.FC = () => {
                   <span>Desconectar</span>
                 </button>
               </>
+            )}
+          </div>
+
+          {/* Collapsible Advanced Server Settings */}
+          <div className="pt-1 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedBot((v) => !v)}
+              className="w-full py-1.5 flex items-center justify-between text-xs font-medium text-slate-400 hover:text-slate-700 transition-colors"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Settings2 size={13} />
+                <span>Configurações avançadas do servidor</span>
+              </span>
+              <ChevronDown
+                size={14}
+                className={`transition-transform ${showAdvancedBot ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {showAdvancedBot && (
+              <div className="mt-2.5 space-y-3 pt-2">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1">
+                    <Link2 size={13} className="text-slate-400" />
+                    <span>URL do servidor do Bot</span>
+                  </label>
+                  <input
+                    type="url"
+                    value={botUrl}
+                    onChange={(e) => saveBotCredentials(e.target.value, botKey)}
+                    placeholder="https://bot-volei-ifyu.onrender.com"
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono text-slate-800"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 mb-1">
+                    <KeyRound size={13} className="text-slate-400" />
+                    <span>Chave alternativa (deixe em branco)</span>
+                  </label>
+                  <input
+                    type="password"
+                    value={botKey}
+                    onChange={(e) => saveBotCredentials(botUrl, e.target.value)}
+                    placeholder="Não precisa preencher"
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono text-slate-800"
+                  />
+                </div>
+              </div>
             )}
           </div>
 

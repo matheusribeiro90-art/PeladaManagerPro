@@ -320,7 +320,7 @@ export const PlayersTab: React.FC = () => {
             const hasDebt = Number(player.debt || 0) > 0;
             const metaParts = [
               getTypeLabel(player.type),
-              player.gender === 'F' ? 'Feminino' : 'Masculino',
+              player.gender === 'F' ? 'Fem' : 'Masc',
               player.isSpecial ? specialLabel : null,
               player.admStatus === 'adm-isento' ? 'Isento' : null,
             ].filter(Boolean);
@@ -328,12 +328,12 @@ export const PlayersTab: React.FC = () => {
             return (
               <div
                 key={player.id}
-                className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50/70 transition-colors"
+                className="flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-4 py-3 hover:bg-slate-50/70 transition-colors overflow-hidden"
               >
                 <button
                   type="button"
                   onClick={() => togglePresence(player)}
-                  className="flex-1 min-w-0 flex items-center gap-3.5 text-left min-h-[48px] focus-visible:outline-none"
+                  className="flex-1 min-w-0 flex items-center gap-3 text-left min-h-[48px] focus-visible:outline-none overflow-hidden"
                 >
                   <div
                     className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border transition-colors ${
@@ -348,7 +348,7 @@ export const PlayersTab: React.FC = () => {
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <span
                         className={`font-semibold text-sm sm:text-base truncate ${
                           isPresent ? 'text-slate-900' : 'text-slate-500'
@@ -373,24 +373,24 @@ export const PlayersTab: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5 truncate">
+                    <p className="text-xs text-slate-500 mt-0.5 leading-snug break-words">
                       {metaParts.join(' · ')}
-                      {hasDebt && (
-                        <span className="text-red-600 font-mono tabular-nums font-semibold">
-                          {' · '}Deve {formatCurrency(player.debt || 0)}
-                        </span>
-                      )}
                     </p>
+                    {hasDebt && (
+                      <p className="text-xs text-red-600 font-mono tabular-nums font-semibold mt-0.5 leading-snug">
+                        Deve {formatCurrency(player.debt || 0)}
+                      </p>
+                    )}
                   </div>
                 </button>
 
                 {isAdmin && (
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => openEditForm(player)}
                       aria-label={`Editar ${player.name}`}
-                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors"
+                      className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors"
                     >
                       <Edit3 size={17} />
                     </button>
@@ -409,7 +409,7 @@ export const PlayersTab: React.FC = () => {
                         })
                       }
                       aria-label={`Remover ${player.name}`}
-                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                      className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
                     >
                       <Trash2 size={17} />
                     </button>

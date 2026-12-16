@@ -5,15 +5,22 @@ import { usePelada } from '../../context/PeladaContext';
 type SubMode = 'ranking' | 'historico';
 type RankSort = 'wins' | 'winRate' | 'matches';
 
-function getMonthKey(dateStr?: string): string {
+function getYearKey(dateStr?: string): string {
   if (!dateStr) return '';
   const parts = dateStr.split('/');
-  if (parts.length === 3) return `${parts[1]}/${parts[2]}`;
+  if (parts.length === 3 && parts[2].trim().length === 4) return parts[2].trim();
   return '';
 }
 
-function formatMonth(mmYyyy: string): string {
-  if (mmYyyy === 'all') return 'Geral (acumulado)';
+function getMonthKey(dateStr?: string): string {
+  if (!dateStr) return '';
+  const parts = dateStr.split('/');
+  if (parts.length === 3) return `${parts[1].trim().padStart(2, '0')}/${parts[2].trim()}`;
+  return '';
+}
+
+function formatMonth(mmYyyy: string, selectedYear: string): string {
+  if (mmYyyy === 'year') return `Geral ${selectedYear}`;
   const [mm, yyyy] = mmYyyy.split('/');
   const names = [
     'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -27,8 +34,10 @@ export const RankingHistoryTab: React.FC = () => {
   const { currentPelada, peladaPlayers, isAdmin, isVolley, updatePelada, notify, askConfirm } =
     usePelada();
 
+  const currentYear = String(new Date().getFullYear());
   const [mode, setMode] = useState<SubMode>('ranking');
-  const [monthFilter, setMonthFilter] = useState('all');
+  const [selectedYear, setSelectedYear] = useState<string>(currentYear);
+  const [monthFilter, setMonthFilter] = useState<string>('year');
   const [sortBy, setSortBy] = useState<RankSort>('wins');
   const [minMatches, setMinMatches] = useState(0);
 
@@ -37,9 +46,23 @@ export const RankingHistoryTab: React.FC = () => {
   const history = currentPelada.history || [];
   const accentText = isVolley ? 'text-blue-700' : 'text-emerald-700';
 
+  const availableYears = useMemo(() => {
+    const set = new Set<string>([currentYear]);
+    history.forEach((h) => {
+      const y = getYearKey(h.date);
+      if (y) set.add(y);
+    });
+    return Array.from(set).sort((a, b) => Number(b) - Number(a));
+  }, [history, currentYear]);
+
+  const yearHistory = useMemo(
+    () => history.filter((h) => getYearKey(h.date) === selectedYear),
+    [history, selectedYear]
+  );
+
   const availableMonths = useMemo(() => {
     const set = new Set<string>();
-    history.forEach((h) => {
+    yearHistory.forEach((h) => {
       const m = getMonthKey(h.date);
       if (m) set.add(m);
     });
@@ -48,45 +71,43 @@ export const RankingHistoryTab: React.FC = () => {
       const [mb, yb] = b.split('/').map(Number);
       return yb !== ya ? yb - ya : mb - ma;
     });
-  }, [history]);
+  }, [yearHistory]);
 
+  const playerNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    peladaPlayers.forEach((p) => m.set(String(p.id), p.name));
+    return m;
+  }, [peladaPlayers]);
+
+  // Strict per-year aggregation — never carries stats over from previous years
   const rankingRows = useMemo(() => {
     const map = new Map<
       string,
       { id: string; name: string; wins: number; matches: number; winRate: number }
     >();
 
-    if (monthFilter === 'all') {
-      peladaPlayers.forEach((p) => {
-        const wins = Number(p.wins || 0);
-        const matches = Number(p.matches || 0);
-        map.set(String(p.id), {
-          id: String(p.id),
-          name: p.name,
-          wins,
-          matches,
-          winRate: matches > 0 ? Math.round((wins / matches) * 100) : 0,
-        });
+    const targetSessions =
+      monthFilter === 'year'
+        ? yearHistory
+        : yearHistory.filter((h) => getMonthKey(h.date) === monthFilter);
+
+    targetSessions.forEach((session) => {
+      Object.entries(session.playerStats || {}).forEach(([pid, st]) => {
+        const displayName = playerNameById.get(pid) || st.name;
+        const prev = map.get(pid) || {
+          id: pid,
+          name: displayName,
+          wins: 0,
+          matches: 0,
+          winRate: 0,
+        };
+        prev.name = displayName;
+        prev.wins += Number(st.wins || 0);
+        prev.matches += Number(st.matches || 0);
+        prev.winRate = prev.matches > 0 ? Math.round((prev.wins / prev.matches) * 100) : 0;
+        map.set(pid, prev);
       });
-    } else {
-      history
-        .filter((h) => getMonthKey(h.date) === monthFilter)
-        .forEach((session) => {
-          Object.entries(session.playerStats || {}).forEach(([pid, st]) => {
-            const prev = map.get(pid) || {
-              id: pid,
-              name: st.name,
-              wins: 0,
-              matches: 0,
-              winRate: 0,
-            };
-            prev.wins += Number(st.wins || 0);
-            prev.matches += Number(st.matches || 0);
-            prev.winRate = prev.matches > 0 ? Math.round((prev.wins / prev.matches) * 100) : 0;
-            map.set(pid, prev);
-          });
-        });
-    }
+    });
 
     return Array.from(map.values())
       .filter((r) => r.matches >= minMatches)
@@ -102,7 +123,12 @@ export const RankingHistoryTab: React.FC = () => {
         if (b.wins !== a.wins) return b.wins - a.wins;
         return b.winRate - a.winRate;
       });
-  }, [monthFilter, peladaPlayers, history, minMatches, sortBy]);
+  }, [monthFilter, yearHistory, playerNameById, minMatches, sortBy]);
+
+  const handleYearChange = (nextYear: string) => {
+    setSelectedYear(nextYear);
+    setMonthFilter('year');
+  };
 
   const handleDeleteHistory = (sessionId: number, dateStr: string) => {
     askConfirm({
@@ -125,29 +151,44 @@ export const RankingHistoryTab: React.FC = () => {
     <div className="space-y-6">
       {/* Mode Switcher & Filters */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="grid grid-cols-2 p-1 bg-slate-200/70 rounded-xl w-full sm:w-72 shrink-0">
-          <button
-            type="button"
-            onClick={() => setMode('ranking')}
-            className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors ${
-              mode === 'ranking'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 p-1 bg-slate-200/70 rounded-xl w-full sm:w-64 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMode('ranking')}
+              className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors ${
+                mode === 'ranking'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Ranking
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('historico')}
+              className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors ${
+                mode === 'historico'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Histórico ({yearHistory.length})
+            </button>
+          </div>
+
+          <select
+            value={selectedYear}
+            onChange={(e) => handleYearChange(e.target.value)}
+            aria-label="Selecionar ano da temporada"
+            className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800 font-mono tabular-nums"
           >
-            Ranking
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('historico')}
-            className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors ${
-              mode === 'historico'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Histórico ({history.length})
-          </button>
+            {availableYears.map((yr) => (
+              <option key={yr} value={yr}>
+                Temporada {yr}
+              </option>
+            ))}
+          </select>
         </div>
 
         {mode === 'ranking' && (
@@ -155,12 +196,13 @@ export const RankingHistoryTab: React.FC = () => {
             <select
               value={monthFilter}
               onChange={(e) => setMonthFilter(e.target.value)}
+              aria-label="Filtrar período do ranking"
               className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800"
             >
-              <option value="all">Geral (acumulado)</option>
+              <option value="year">Geral {selectedYear}</option>
               {availableMonths.map((m) => (
                 <option key={m} value={m}>
-                  {formatMonth(m)}
+                  {formatMonth(m, selectedYear)}
                 </option>
               ))}
             </select>
@@ -168,6 +210,7 @@ export const RankingHistoryTab: React.FC = () => {
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as RankSort)}
+              aria-label="Ordenar ranking"
               className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800"
             >
               <option value="wins">Ordenar: Vitórias</option>
@@ -211,9 +254,11 @@ export const RankingHistoryTab: React.FC = () => {
         rankingRows.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center">
             <Trophy size={30} className="text-slate-300 mx-auto mb-2" />
-            <p className="font-semibold text-slate-900">Ainda sem estatísticas</p>
+            <p className="font-semibold text-slate-900">
+              Ainda sem estatísticas em {selectedYear}
+            </p>
             <p className="text-sm text-slate-500 mt-1">
-              Encerre uma pelada com resultados registrados para montar o ranking.
+              O ranking conta apenas as peladas de {selectedYear} (sem misturar anos anteriores). Encerre uma pelada na aba Times para começar.
             </p>
           </div>
         ) : (
@@ -295,17 +340,19 @@ export const RankingHistoryTab: React.FC = () => {
             </div>
           </div>
         )
-      ) : history.length === 0 ? (
+      ) : yearHistory.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center">
           <Calendar size={30} className="text-slate-300 mx-auto mb-2" />
-          <p className="font-semibold text-slate-900">Nenhuma pelada encerrada ainda</p>
+          <p className="font-semibold text-slate-900">
+            Nenhuma pelada registrada em {selectedYear}
+          </p>
           <p className="text-sm text-slate-500 mt-1">
             Ao encerrar uma sessão na aba Times, ela aparece automaticamente aqui.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {history.map((session) => {
+          {yearHistory.map((session) => {
             const playersArr = Object.values(session.playerStats || {}).sort(
               (a, b) => b.wins - a.wins
             );

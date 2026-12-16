@@ -61,6 +61,7 @@ export const PlayersTab: React.FC = () => {
   const accentText = isVolley ? 'text-blue-700' : 'text-emerald-700';
   const accentBgSoft = isVolley ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700';
   const specialLabel = isVolley ? 'Líbero' : 'Goleiro';
+  const specialEmoji = isVolley ? '' : '🧤';
 
   const confirmedCount = useMemo(
     () => peladaPlayers.filter((p) => p.playingToday).length,
@@ -355,6 +356,16 @@ export const PlayersTab: React.FC = () => {
                       >
                         {player.name}
                       </span>
+                      {player.isSpecial && specialEmoji && (
+                        <span
+                          role="img"
+                          aria-label={specialLabel}
+                          title={specialLabel}
+                          className="text-sm leading-none shrink-0"
+                        >
+                          {specialEmoji}
+                        </span>
+                      )}
                       {showRatings && currentPelada.drawMode !== 'random' && (
                         <span className="font-mono tabular-nums text-xs font-semibold text-amber-600 inline-flex items-center gap-0.5 shrink-0">
                           <Star size={12} className="fill-amber-500 text-amber-500" />
@@ -518,7 +529,14 @@ export const PlayersTab: React.FC = () => {
                   : 'bg-slate-50 border-slate-200 text-slate-600'
               }`}
             >
-              <span>{specialLabel}</span>
+              <span className="inline-flex items-center gap-1.5">
+                {specialEmoji && (
+                  <span aria-hidden="true" className="text-base leading-none">
+                    {specialEmoji}
+                  </span>
+                )}
+                <span>{specialLabel}</span>
+              </span>
               <Check size={16} className={isSpecial ? 'opacity-100' : 'opacity-20'} />
             </button>
 

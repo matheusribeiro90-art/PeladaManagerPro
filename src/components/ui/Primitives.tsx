@@ -13,50 +13,38 @@ import { usePelada } from '../../context/PeladaContext';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 
+const emojiSizeClass = (size: number) => {
+  if (size >= 28) return 'text-3xl';
+  if (size >= 22) return 'text-2xl';
+  if (size >= 20) return 'text-xl';
+  if (size >= 18) return 'text-lg';
+  return 'text-base';
+};
+
 export const VolleyballIcon: React.FC<{ size?: number; className?: string }> = ({
   size = 22,
   className = '',
 }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
+  <span
+    role="img"
+    aria-label="Vôlei"
+    className={`inline-flex items-center justify-center leading-none select-none ${emojiSizeClass(size)} ${className}`}
   >
-    <circle cx="12" cy="12" r="10" />
-    <path d="M12 12c-3.5-2-6.5-5.5-7-9" />
-    <path d="M12 12c3.5-2 7-2.5 9.8-1" />
-    <path d="M12 12c0 4-1.5 7.5-4.5 9.5" />
-    <path d="M5.5 6.5c3 .5 5.5 1.8 7.5 3.5" />
-    <path d="M15.5 14c1.5 2.5 1.8 5 1 7" />
-    <path d="M2.8 14.5c2.8 1.5 5.8 2 8.8 1.2" />
-  </svg>
+    🏐
+  </span>
 );
 
 export const SoccerBallIcon: React.FC<{ size?: number; className?: string }> = ({
   size = 22,
   className = '',
 }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
+  <span
+    role="img"
+    aria-label="Futebol"
+    className={`inline-flex items-center justify-center leading-none select-none ${emojiSizeClass(size)} ${className}`}
   >
-    <circle cx="12" cy="12" r="10" />
-    <polygon points="12 7.5 16 10.5 14.5 15 9.5 15 8 10.5" />
-    <path d="M12 2v5.5M21.5 9l-5.5 1.5M18 20l-3.5-5M6 20l3.5-5M2.5 9L8 10.5" />
-  </svg>
+    ⚽
+  </span>
 );
 
 interface BottomSheetProps {

@@ -61,7 +61,6 @@ export const GroupWorkspace: React.FC = () => {
 
   if (!currentPelada) return null;
 
-  const accentBg = isVolley ? 'bg-blue-700' : 'bg-emerald-700';
   const accentText = isVolley ? 'text-blue-700' : 'text-emerald-700';
   const accentSoft = isVolley ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700';
 
@@ -83,8 +82,8 @@ export const GroupWorkspace: React.FC = () => {
           </button>
 
           <div className="flex items-center gap-3">
-            <div className={`w-10 h-10 rounded-xl text-white flex items-center justify-center shrink-0 ${accentBg}`}>
-              {isVolley ? <VolleyballIcon size={20} /> : <SoccerBallIcon size={20} />}
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${accentSoft}`}>
+              {isVolley ? <VolleyballIcon size={22} /> : <SoccerBallIcon size={22} />}
             </div>
             <div className="min-w-0">
               <h1 className="font-display text-base font-bold text-slate-900 truncate">

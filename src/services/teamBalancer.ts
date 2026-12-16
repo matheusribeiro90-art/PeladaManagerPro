@@ -143,7 +143,8 @@ export async function exportTeamsAsImage(
   peladaName: string,
   sport: SportType,
   teams: TeamPlayerSlot[][],
-  showRatings: boolean
+  showRatings: boolean,
+  teamNames: string[] = []
 ): Promise<Blob | null> {
   const cols = teams.length === 1 ? 1 : 2;
   const rows = Math.ceil(teams.length / cols);
@@ -216,16 +217,18 @@ export async function exportTeamsAsImage(
     ctx.roundRect(x + 1, y + 1, cardWidth - 2, 54, [15, 15, 0, 0]);
     ctx.fill();
 
-    ctx.fillStyle = accent;
-    ctx.font = '700 20px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(`Time ${idx + 1}`, x + 20, y + 35);
-
     const realPlayers = team.filter((p) => !p.isGhost);
     ctx.fillStyle = '#64748B';
     ctx.font = '600 13px "JetBrains Mono", monospace';
     const metaText = `${realPlayers.length} jogadores`;
     const metaW = ctx.measureText(metaText).width;
     ctx.fillText(metaText, x + cardWidth - 20 - metaW, y + 34);
+
+    const rawTeamTitle = (teamNames[idx] || '').trim() || `Time ${idx + 1}`;
+    const maxTitleW = cardWidth - 48 - metaW;
+    ctx.fillStyle = accent;
+    ctx.font = '700 20px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(rawTeamTitle, x + 20, y + 35, Math.max(120, maxTitleW));
 
     // Players
     team.forEach((p, pIdx) => {
@@ -245,7 +248,7 @@ export async function exportTeamsAsImage(
       ctx.fillText(label, x + 20, py);
 
       if (!p.isGhost && p.isSpecial) {
-        const rightStr = isVolley ? 'Líbero' : 'Goleiro';
+        const rightStr = isVolley ? 'Líbero' : '🧤 Goleiro';
         ctx.fillStyle = '#64748B';
         ctx.font = '600 13px "JetBrains Mono", monospace';
         const rw = ctx.measureText(rightStr).width;

@@ -248,7 +248,7 @@ export const GroupSettingsSheet: React.FC<Props> = ({ open, onClose }) => {
 
             {!isVolley && (
               <label className="flex items-center justify-between cursor-pointer text-xs font-semibold text-slate-800 pt-2 border-t border-slate-200/70">
-                <span>Multa específica para Goleiros</span>
+                <span>🧤 Multa específica para Goleiros</span>
                 <input
                   type="checkbox"
                   checked={Boolean(currentPelada.gkPenaltyActive)}

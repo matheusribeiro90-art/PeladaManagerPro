@@ -9,6 +9,7 @@ import {
   Loader2,
   MessageSquare,
   MonitorPlay,
+  Pencil,
   Play,
   Repeat,
   RotateCcw,
@@ -80,6 +81,9 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
   const [exportingImg, setExportingImg] = useState(false);
   const [createdVoteRound, setCreatedVoteRound] = useState<MvpVoteRound | null>(null);
   const [sendingVoteBot, setSendingVoteBot] = useState(false);
+  const [isRenameTeamsOpen, setIsRenameTeamsOpen] = useState(false);
+  const [focusedTeamIdx, setFocusedTeamIdx] = useState<number>(0);
+  const [draftTeamNames, setDraftTeamNames] = useState<string[]>([]);
 
   // Hydrate from cloud/demo activeMatch or draftMatch
   useEffect(() => {
@@ -113,6 +117,39 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
   const accentSecBg = isVolley ? 'bg-indigo-600' : 'bg-teal-600';
   const accentText = isVolley ? 'text-blue-700' : 'text-emerald-700';
   const accentSoft = isVolley ? 'bg-blue-50 text-blue-800' : 'bg-emerald-50 text-emerald-800';
+
+  const savedTeamNames = currentPelada.teamNames || [];
+  const getTeamName = (idx: number) => {
+    const custom = (savedTeamNames[idx] || '').trim();
+    return custom || `Time ${idx + 1}`;
+  };
+  const getTeamHeaderLabel = (idx: number) => {
+    const custom = (savedTeamNames[idx] || '').trim();
+    return custom || `T${idx + 1}`;
+  };
+
+  const openRenameTeamsSheet = (focusIdx = 0) => {
+    const nextDraft = teams.map((_, i) => savedTeamNames[i] || '');
+    setDraftTeamNames(nextDraft);
+    setFocusedTeamIdx(focusIdx);
+    setIsRenameTeamsOpen(true);
+  };
+
+  const handleSaveTeamNames = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = draftTeamNames.map((n) => n.trim());
+    await updatePelada(currentPelada.id, { teamNames: cleaned });
+    setIsRenameTeamsOpen(false);
+    notify('Nomes dos times atualizados!');
+  };
+
+  const handleResetTeamNames = async () => {
+    const cleared = teams.map(() => '');
+    setDraftTeamNames(cleared);
+    await updatePelada(currentPelada.id, { teamNames: [] });
+    setIsRenameTeamsOpen(false);
+    notify('Nomes restaurados para Time 1, Time 2...', 'info');
+  };
 
   const syncMatch = async (
     nextTeams: TeamPlayerSlot[][],
@@ -265,7 +302,7 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
     if (winnerIdx === null) {
       notify(`Empate registrado${scoreSuffix}!`);
     } else {
-      notify(`Vitória do Time ${winnerIdx + 1} registrada${scoreSuffix}!`);
+      notify(`Vitória de ${getTeamName(winnerIdx)} registrada${scoreSuffix}!`);
     }
   };
 
@@ -449,7 +486,8 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
         currentPelada.name,
         currentPelada.sport,
         teams,
-        false
+        false,
+        savedTeamNames
       );
       if (!blob) return;
 
@@ -640,10 +678,23 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
                     className="bg-white border border-slate-200/80 rounded-xl overflow-hidden"
                   >
                     <div
-                      className={`px-2 py-1.5 flex items-center justify-between text-white font-display font-bold text-xs ${accentBg}`}
+                      className={`px-2 py-1.5 flex items-center justify-between gap-1 text-white font-display font-bold text-xs ${accentBg}`}
                     >
-                      <span>T{tIdx + 1}</span>
-                      <span className="font-mono tabular-nums text-[11px] opacity-90">
+                      {isAdmin ? (
+                        <button
+                          type="button"
+                          onClick={() => openRenameTeamsSheet(tIdx)}
+                          title={`Editar nome de ${getTeamName(tIdx)}`}
+                          aria-label={`Editar nome de ${getTeamName(tIdx)}`}
+                          className="flex items-center gap-1 min-w-0 text-left hover:opacity-85 transition-opacity"
+                        >
+                          <span className="truncate">{getTeamHeaderLabel(tIdx)}</span>
+                          <Pencil size={11} className="shrink-0 opacity-85" />
+                        </button>
+                      ) : (
+                        <span className="truncate">{getTeamHeaderLabel(tIdx)}</span>
+                      )}
+                      <span className="font-mono tabular-nums text-[11px] opacity-90 shrink-0">
                         {realCount}
                       </span>
                     </div>
@@ -696,14 +747,24 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
                               <span className="text-[11px] sm:text-xs font-semibold text-slate-800 truncate leading-tight">
                                 {firstName(slot.name)}
                               </span>
-                              {slot.isSpecial && (
-                                <span
-                                  className="text-[9px] font-mono font-bold text-slate-500 shrink-0"
-                                  title={isVolley ? 'Líbero' : 'Goleiro'}
-                                >
-                                  {isVolley ? 'L' : 'G'}
-                                </span>
-                              )}
+                              {slot.isSpecial &&
+                                (isVolley ? (
+                                  <span
+                                    className="text-[9px] font-mono font-bold text-slate-500 shrink-0"
+                                    title="Líbero"
+                                  >
+                                    L
+                                  </span>
+                                ) : (
+                                  <span
+                                    role="img"
+                                    aria-label="Goleiro"
+                                    className="text-xs leading-none shrink-0"
+                                    title="Goleiro"
+                                  >
+                                    🧤
+                                  </span>
+                                ))}
                             </div>
 
                             {isMatchActive && (
@@ -861,7 +922,9 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
                                 : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
                             }`}
                           >
-                            <span className="font-display font-bold text-xs">Time {i + 1}</span>
+                            <span className="font-display font-bold text-xs truncate max-w-full">
+                              {getTeamName(i)}
+                            </span>
                             <span
                               className={`text-[10px] truncate w-full text-center ${
                                 active ? 'text-white/85' : 'text-slate-400'
@@ -898,7 +961,9 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
                                 : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
                             }`}
                           >
-                            <span className="font-display font-bold text-xs">Time {i + 1}</span>
+                            <span className="font-display font-bold text-xs truncate max-w-full">
+                              {getTeamName(i)}
+                            </span>
                             <span
                               className={`text-[10px] truncate w-full text-center ${
                                 active ? 'text-white/85' : 'text-slate-400'
@@ -922,20 +987,20 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
                           onClick={() => setIsScoreboardOpen(true)}
                           className={`w-full min-h-[50px] px-4 rounded-xl font-display font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-xs ${accentBtn}`}
                         >
-                          <MonitorPlay size={18} />
-                          <span>
-                            Abrir Placar: Time {Number(currentMatch.t1) + 1} × Time{' '}
-                            {Number(currentMatch.t2) + 1}
+                          <MonitorPlay size={18} className="shrink-0" />
+                          <span className="truncate">
+                            Abrir Placar: {getTeamName(Number(currentMatch.t1))} ×{' '}
+                            {getTeamName(Number(currentMatch.t2))}
                           </span>
                         </button>
-                        <div className="flex items-center justify-center gap-3 text-xs text-slate-500">
+                        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-slate-500">
                           <span>Ou marcar direto:</span>
                           <button
                             type="button"
                             onClick={() => recordMatchResult(Number(currentMatch.t1))}
                             className="font-semibold text-slate-700 hover:underline"
                           >
-                            Venceu T{Number(currentMatch.t1) + 1}
+                            Venceu {getTeamName(Number(currentMatch.t1))}
                           </button>
                           <span aria-hidden="true">·</span>
                           <button
@@ -943,15 +1008,15 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
                             onClick={() => recordMatchResult(Number(currentMatch.t2))}
                             className="font-semibold text-slate-700 hover:underline"
                           >
-                            Venceu T{Number(currentMatch.t2) + 1}
+                            Venceu {getTeamName(Number(currentMatch.t2))}
                           </button>
                         </div>
                       </div>
                     ) : (
                       <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2.5">
                         <p className="text-xs font-semibold text-slate-600 text-center">
-                          Quem venceu Time {Number(currentMatch.t1) + 1} × Time{' '}
-                          {Number(currentMatch.t2) + 1}?
+                          Quem venceu {getTeamName(Number(currentMatch.t1))} ×{' '}
+                          {getTeamName(Number(currentMatch.t2))}?
                         </p>
                         <div
                           className={`grid ${!isVolley ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}
@@ -961,8 +1026,10 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
                             onClick={() => recordMatchResult(Number(currentMatch.t1))}
                             className={`min-h-[46px] px-3 rounded-xl font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors ${accentBtn}`}
                           >
-                            <Trophy size={14} />
-                            <span>Venceu T{Number(currentMatch.t1) + 1}</span>
+                            <Trophy size={14} className="shrink-0" />
+                            <span className="truncate">
+                              Venceu {getTeamName(Number(currentMatch.t1))}
+                            </span>
                           </button>
                           {!isVolley && (
                             <button
@@ -978,8 +1045,10 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
                             onClick={() => recordMatchResult(Number(currentMatch.t2))}
                             className={`min-h-[46px] px-3 rounded-xl font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors ${accentBtn}`}
                           >
-                            <Trophy size={14} />
-                            <span>Venceu T{Number(currentMatch.t2) + 1}</span>
+                            <Trophy size={14} className="shrink-0" />
+                            <span className="truncate">
+                              Venceu {getTeamName(Number(currentMatch.t2))}
+                            </span>
                           </button>
                         </div>
                       </div>
@@ -1084,12 +1153,77 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
           isVolley={isVolley}
           team1Idx={Number(currentMatch.t1)}
           team2Idx={Number(currentMatch.t2)}
+          team1Name={getTeamName(Number(currentMatch.t1))}
+          team2Name={getTeamName(Number(currentMatch.t2))}
           team1Players={teams[Number(currentMatch.t1)] || []}
           team2Players={teams[Number(currentMatch.t2)] || []}
           onCloseWithoutSaving={() => setIsScoreboardOpen(false)}
           onFinishMatch={(winnerIdx, finalScore) => recordMatchResult(winnerIdx, finalScore)}
         />
       )}
+
+      {/* Rename Teams BottomSheet */}
+      <BottomSheet
+        open={isRenameTeamsOpen}
+        onClose={() => setIsRenameTeamsOpen(false)}
+        title="Nomear Times"
+        subtitle="Deixe em branco para usar Time 1, Time 2..."
+        footer={
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleResetTeamNames}
+              className="min-h-[46px] px-3.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold text-xs whitespace-nowrap"
+            >
+              Padrão
+            </button>
+            <button
+              type="submit"
+              form="rename-teams-form"
+              className={`flex-1 min-h-[46px] rounded-xl font-semibold text-sm transition-colors ${accentBtn}`}
+            >
+              Salvar Nomes
+            </button>
+          </div>
+        }
+      >
+        <form id="rename-teams-form" onSubmit={handleSaveTeamNames} className="space-y-3">
+          {teams.map((teamData, idx) => {
+            const preview = teamData
+              .filter((p) => !p.isGhost)
+              .slice(0, 4)
+              .map((p) => firstName(p.name))
+              .join(', ');
+            return (
+              <div key={idx}>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Time {idx + 1}
+                  </label>
+                  {preview && (
+                    <span className="text-[11px] text-slate-400 truncate max-w-[65%]">
+                      {preview}
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  autoFocus={idx === focusedTeamIdx}
+                  maxLength={24}
+                  placeholder={`Time ${idx + 1} (ex: Colete Azul, Os Bravos...)`}
+                  value={draftTeamNames[idx] || ''}
+                  onChange={(e) => {
+                    const next = [...draftTeamNames];
+                    next[idx] = e.target.value;
+                    setDraftTeamNames(next);
+                  }}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-blue-600"
+                />
+              </div>
+            );
+          })}
+        </form>
+      </BottomSheet>
 
       {/* Incompatibility Rules BottomSheet */}
       <BottomSheet

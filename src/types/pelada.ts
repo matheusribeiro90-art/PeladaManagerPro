@@ -156,6 +156,7 @@ export interface Pelada {
   activeMatch?: ActiveMatchState | null;
   draftMatch?: { teams?: TeamPlayerSlot[][]; updatedAt?: number } | null;
   teamNames?: string[];
+  keepGoalkeepers?: boolean;
   event?: PeladaEvent;
   whatsappJid?: string;
   botSendTime?: string;

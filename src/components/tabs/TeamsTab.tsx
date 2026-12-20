@@ -63,8 +63,13 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
 
   const [sessionStats, setSessionStats] = useState<Record<string | number, SessionPlayerStat>>({});
   const [statsHistory, setStatsHistory] = useState<
-    Array<Record<string | number, SessionPlayerStat>>
+    Array<{
+      stats: Record<string | number, SessionPlayerStat>;
+      teams: TeamPlayerSlot[][];
+      match: { t1: number | ''; t2: number | '' };
+    }>
   >([]);
+  const [lastLoserIdx, setLastLoserIdx] = useState<number | null>(null);
   const [selectedSwap, setSelectedSwap] = useState<{ tIdx: number; pIdx: number } | null>(null);
   const [swapHistory, setSwapHistory] = useState<TeamPlayerSlot[][][]>([]);
 
@@ -113,6 +118,18 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
   const incompatibilities = currentPelada.incompatibilities || [];
   const avulsoPlans = useMemo(() => getAvulsoPlans(currentPelada), [currentPelada]);
   const isRandomMode = currentPelada.drawMode === 'random';
+  const keepGoalkeepers = !isVolley && Boolean(currentPelada.keepGoalkeepers);
+
+  const handleToggleKeepGoalkeepers = async () => {
+    const nextVal = !keepGoalkeepers;
+    await updatePelada(currentPelada.id, { keepGoalkeepers: nextVal });
+    notify(
+      nextVal
+        ? '🧤 Goleiros fixos ativado! Ao trocar de time, o goleiro vai automático.'
+        : 'Goleiros fixos desativado.',
+      'info'
+    );
+  };
 
   const accentBg = isVolley ? 'bg-blue-700' : 'bg-emerald-700';
   const accentBtn = isVolley
@@ -256,11 +273,112 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
     );
   };
 
+  const pullGoalkeepersForMatchup = (
+    sourceTeams: TeamPlayerSlot[][],
+    t1: number,
+    t2: number,
+    preferredDonorIdx?: number | null
+  ): {
+    nextTeams: TeamPlayerSlot[][];
+    transfers: Array<{ gkName: string; fromIdx: number; toIdx: number }>;
+  } => {
+    const nextTeams = sourceTeams.map((team) => [...team]);
+    const transfers: Array<{ gkName: string; fromIdx: number; toIdx: number }> = [];
+
+    if (!keepGoalkeepers || nextTeams.length < 3) {
+      return { nextTeams, transfers };
+    }
+
+    const hasGk = (team: TeamPlayerSlot[]) =>
+      team.some((slot) => !slot.isGhost && Boolean(slot.isSpecial));
+
+    const moveGk = (donorIdx: number, receiverIdx: number) => {
+      const donor = nextTeams[donorIdx];
+      const gkPos = donor.findIndex((slot) => !slot.isGhost && Boolean(slot.isSpecial));
+      if (gkPos < 0) return;
+
+      const [gkSlot] = donor.splice(gkPos, 1);
+      if (donor.length < playersPerTeam) {
+        donor.push({
+          id: `vaga_${Math.random().toString(36).substring(2, 9)}`,
+          name: 'Vaga Livre',
+          isGhost: true,
+        });
+      }
+
+      const receiver = nextTeams[receiverIdx];
+      const ghostIdx = receiver.findIndex((slot) => slot.isGhost);
+      if (ghostIdx >= 0) {
+        receiver.splice(ghostIdx, 1);
+      }
+      receiver.unshift(gkSlot);
+
+      transfers.push({ gkName: gkSlot.name, fromIdx: donorIdx, toIdx: receiverIdx });
+    };
+
+    const playingIndices = [t1, t2];
+    for (const targetIdx of playingIndices) {
+      if (hasGk(nextTeams[targetIdx])) continue;
+
+      const restingIndices = nextTeams
+        .map((_, idx) => idx)
+        .filter((idx) => idx !== t1 && idx !== t2);
+
+      if (
+        preferredDonorIdx !== undefined &&
+        preferredDonorIdx !== null &&
+        restingIndices.includes(preferredDonorIdx)
+      ) {
+        restingIndices.sort((a, b) =>
+          a === preferredDonorIdx ? -1 : b === preferredDonorIdx ? 1 : 0
+        );
+      }
+
+      const donorIdx = restingIndices.find((idx) => hasGk(nextTeams[idx]));
+      if (donorIdx !== undefined) {
+        moveGk(donorIdx, targetIdx);
+      }
+    }
+
+    return { nextTeams, transfers };
+  };
+
   const selectMatchSide = async (side: 't1' | 't2', teamIdx: number) => {
     const nextMatch = { ...currentMatch, [side]: teamIdx };
+    let nextTeams = teams;
+    let gkTransfers: Array<{ gkName: string; fromIdx: number; toIdx: number }> = [];
+
+    if (
+      keepGoalkeepers &&
+      teams.length >= 3 &&
+      nextMatch.t1 !== '' &&
+      nextMatch.t2 !== '' &&
+      nextMatch.t1 !== nextMatch.t2
+    ) {
+      const res = pullGoalkeepersForMatchup(
+        teams,
+        Number(nextMatch.t1),
+        Number(nextMatch.t2),
+        lastLoserIdx
+      );
+      nextTeams = res.nextTeams;
+      gkTransfers = res.transfers;
+      if (gkTransfers.length > 0) {
+        setTeams(nextTeams);
+        setLastLoserIdx(null);
+      }
+    }
+
     setCurrentMatch(nextMatch);
     if (isMatchActive) {
-      await syncMatch(teams, nextMatch, sessionStats);
+      await syncMatch(nextTeams, nextMatch, sessionStats);
+    }
+
+    if (gkTransfers.length > 0) {
+      const summary = gkTransfers
+        .map((tr) => `${firstName(tr.gkName)} → ${getTeamName(tr.toIdx)}`)
+        .join(', ');
+      notify(`🧤 Goleiro movido automático: ${summary}`, 'info');
     }
   };
 
@@ -304,7 +422,11 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
     const t1 = Number(currentMatch.t1);
     const t2 = Number(currentMatch.t2);
 
-    const snapshot = JSON.parse(JSON.stringify(sessionStats));
+    const snapshot = {
+      stats: JSON.parse(JSON.stringify(sessionStats)) as Record<string | number, SessionPlayerStat>,
+      teams: teams.map((team) => [...team]),
+      match: { ...currentMatch },
+    };
     const nextStats: Record<string | number, SessionPlayerStat> = JSON.parse(
       JSON.stringify(sessionStats)
     );
@@ -334,28 +456,62 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
       });
     }
 
-    const clearedMatch = { t1: '' as const, t2: '' as const };
+    let nextTeams = teams;
+    let nextMatch: { t1: number | ''; t2: number | '' } = { t1: '', t2: '' };
+    let gkTransfers: Array<{ gkName: string; fromIdx: number; toIdx: number }> = [];
+
+    if (keepGoalkeepers && winnerIdx !== null && teams.length >= 3) {
+      const loserIdx = winnerIdx === t1 ? t2 : t1;
+      if (teams.length === 3) {
+        const enteringIdx = [0, 1, 2].find((i) => i !== t1 && i !== t2);
+        if (enteringIdx !== undefined) {
+          nextMatch = { t1: winnerIdx, t2: enteringIdx };
+          const res = pullGoalkeepersForMatchup(teams, winnerIdx, enteringIdx, loserIdx);
+          nextTeams = res.nextTeams;
+          gkTransfers = res.transfers;
+          setLastLoserIdx(null);
+        }
+      } else {
+        // 4+ teams: keep winner ready on t1 and prefer pulling loser's GK when organizer picks t2
+        nextMatch = { t1: winnerIdx, t2: '' };
+        setLastLoserIdx(loserIdx);
+      }
+    } else {
+      setLastLoserIdx(null);
+    }
+
     setStatsHistory((prev) => [...prev, snapshot]);
+    setTeams(nextTeams);
     setSessionStats(nextStats);
-    setCurrentMatch(clearedMatch);
+    setCurrentMatch(nextMatch);
     setIsScoreboardOpen(false);
 
-    await syncMatch(teams, clearedMatch, nextStats);
+    await syncMatch(nextTeams, nextMatch, nextStats);
 
     const scoreSuffix = finalScore ? ` (${finalScore.s1}×${finalScore.s2})` : '';
+    const gkSuffix =
+      gkTransfers.length > 0
+        ? ` · 🧤 ${gkTransfers
+            .map((tr) => `${firstName(tr.gkName)} → ${getTeamName(tr.toIdx)}`)
+            .join(', ')}`
+        : '';
+
     if (winnerIdx === null) {
       notify(`Empate registrado${scoreSuffix}!`);
     } else {
-      notify(`Vitória de ${getTeamName(winnerIdx)} registrada${scoreSuffix}!`);
+      notify(`Vitória de ${getTeamName(winnerIdx)} registrada${scoreSuffix}!${gkSuffix}`);
     }
   };
 
   const undoLastMatch = async () => {
     if (statsHistory.length === 0) return;
-    const prevStats = statsHistory[statsHistory.length - 1];
+    const prev = statsHistory[statsHistory.length - 1];
     setStatsHistory((h) => h.slice(0, -1));
-    setSessionStats(prevStats);
-    await syncMatch(teams, currentMatch, prevStats);
+    setSessionStats(prev.stats);
+    setTeams(prev.teams);
+    setCurrentMatch(prev.match);
+    setLastLoserIdx(null);
+    await syncMatch(prev.teams, prev.match, prev.stats);
     notify('Último placar desfeito.', 'info');
   };
 
@@ -670,6 +826,35 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
             )}
           </div>
         </section>
+      )}
+
+      {/* Football Keep Goalkeepers Toggle (before match starts) */}
+      {!isMatchActive && !isVolley && isAdmin && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-bold text-slate-900">
+              🧤 Manter goleiros fixos
+            </p>
+            <p className="text-[11px] text-slate-500 leading-snug">
+              Com 3+ times e só 2 goleiros, o goleiro do time que sai vai automático para o próximo time.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={keepGoalkeepers}
+            onClick={handleToggleKeepGoalkeepers}
+            className={`w-12 h-7 rounded-full p-0.5 transition-colors shrink-0 ${
+              keepGoalkeepers ? 'bg-emerald-600' : 'bg-slate-300'
+            }`}
+          >
+            <span
+              className={`block w-6 h-6 rounded-full bg-white shadow-xs transition-transform ${
+                keepGoalkeepers ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
       )}
 
       {/* Drawn Teams & Live Match Section */}
@@ -1126,33 +1311,63 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
                     </p>
                   )}
 
-                  {/* Football Goals & Assists Quick Launcher (works in both Modo Rápido & Modo Placar) */}
+                  {/* Football Goals & Assists Quick Launcher + Keep Goalkeepers Toggle */}
                   {!isVolley && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setGoalsSheetScope(hasValidMatchup ? 'match' : 'all');
-                        setIsGoalsSheetOpen(true);
-                      }}
-                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors"
-                    >
-                      <span>⚽ Marcar Gols e Assistências</span>
-                      {(() => {
-                        const totalG = Object.values(sessionStats).reduce(
-                          (acc, s) => acc + Number(s.goals || 0),
-                          0
-                        );
-                        const totalA = Object.values(sessionStats).reduce(
-                          (acc, s) => acc + Number(s.assists || 0),
-                          0
-                        );
-                        return totalG > 0 || totalA > 0 ? (
-                          <span className="font-mono text-[11px] text-emerald-700">
-                            ({totalG}⚽ · {totalA}👟)
-                          </span>
-                        ) : null;
-                      })()}
-                    </button>
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGoalsSheetScope(hasValidMatchup ? 'match' : 'all');
+                          setIsGoalsSheetOpen(true);
+                        }}
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors"
+                      >
+                        <span>⚽ Marcar Gols e Assistências</span>
+                        {(() => {
+                          const totalG = Object.values(sessionStats).reduce(
+                            (acc, s) => acc + Number(s.goals || 0),
+                            0
+                          );
+                          const totalA = Object.values(sessionStats).reduce(
+                            (acc, s) => acc + Number(s.assists || 0),
+                            0
+                          );
+                          return totalG > 0 || totalA > 0 ? (
+                            <span className="font-mono text-[11px] text-emerald-700">
+                              ({totalG}⚽ · {totalA}👟)
+                            </span>
+                          ) : null;
+                        })()}
+                      </button>
+
+                      {teams.length >= 3 && (
+                        <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-slate-800">
+                              🧤 Manter goleiros fixos
+                            </p>
+                            <p className="text-[10px] text-slate-500">
+                              Puxa o goleiro automático para o time que entra sem goleiro
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={keepGoalkeepers}
+                            onClick={handleToggleKeepGoalkeepers}
+                            className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                              keepGoalkeepers ? 'bg-emerald-600' : 'bg-slate-300'
+                            }`}
+                          >
+                            <span
+                              className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                                keepGoalkeepers ? 'translate-x-5' : 'translate-x-0'
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
 
                   {/* Footer Actions */}

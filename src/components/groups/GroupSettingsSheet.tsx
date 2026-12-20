@@ -221,43 +221,98 @@ export const GroupSettingsSheet: React.FC<Props> = ({ open, onClose }) => {
             </label>
             {currentPelada.dropoutPenaltyActive && (
               <div className="grid grid-cols-2 gap-2.5">
-                <input
-                  type="number"
-                  placeholder="Horas antes (ex: 12)"
-                  value={currentPelada.dropoutPenaltyHours || ''}
-                  onChange={(e) =>
-                    updatePelada(currentPelada.id, {
-                      dropoutPenaltyHours: Number(e.target.value),
-                    })
-                  }
-                  className="min-h-[42px] px-3 rounded-lg bg-white border border-slate-200 font-mono text-xs"
-                />
-                <input
-                  type="number"
-                  placeholder="Multa R$ (ex: 25)"
-                  value={currentPelada.dropoutPenaltyFee || ''}
-                  onChange={(e) =>
-                    updatePelada(currentPelada.id, {
-                      dropoutPenaltyFee: Number(e.target.value),
-                    })
-                  }
-                  className="min-h-[42px] px-3 rounded-lg bg-white border border-slate-200 font-mono text-xs"
-                />
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                    Horas antes
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="Ex: 12"
+                    value={currentPelada.dropoutPenaltyHours ?? ''}
+                    onChange={(e) =>
+                      updatePelada(currentPelada.id, {
+                        dropoutPenaltyHours: e.target.value === '' ? 0 : Number(e.target.value),
+                      })
+                    }
+                    className="w-full min-h-[42px] px-3 rounded-lg bg-white border border-slate-200 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                    Valor da multa (R$)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    placeholder="Ex: 25"
+                    value={currentPelada.dropoutPenaltyFee ?? ''}
+                    onChange={(e) =>
+                      updatePelada(currentPelada.id, {
+                        dropoutPenaltyFee: e.target.value === '' ? 0 : Number(e.target.value),
+                      })
+                    }
+                    className="w-full min-h-[42px] px-3 rounded-lg bg-white border border-slate-200 font-mono text-xs"
+                  />
+                </div>
               </div>
             )}
 
             {!isVolley && (
-              <label className="flex items-center justify-between cursor-pointer text-xs font-semibold text-slate-800 pt-2 border-t border-slate-200/70">
-                <span>🧤 Multa específica para Goleiros</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(currentPelada.gkPenaltyActive)}
-                  onChange={(e) =>
-                    updatePelada(currentPelada.id, { gkPenaltyActive: e.target.checked })
-                  }
-                  className="w-4 h-4 accent-emerald-700"
-                />
-              </label>
+              <div className="pt-2 border-t border-slate-200/70 space-y-2.5">
+                <label className="flex items-center justify-between cursor-pointer text-xs font-semibold text-slate-800">
+                  <span>🧤 Multa específica para Goleiros</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(currentPelada.gkPenaltyActive)}
+                    onChange={(e) =>
+                      updatePelada(currentPelada.id, { gkPenaltyActive: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-emerald-700"
+                  />
+                </label>
+
+                {currentPelada.gkPenaltyActive && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                        Horas antes (Goleiro)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="Ex: 12"
+                        value={currentPelada.gkPenaltyHours ?? ''}
+                        onChange={(e) =>
+                          updatePelada(currentPelada.id, {
+                            gkPenaltyHours: e.target.value === '' ? 0 : Number(e.target.value),
+                          })
+                        }
+                        className="w-full min-h-[42px] px-3 rounded-lg bg-white border border-slate-200 font-mono text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                        Multa Goleiro (R$)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.5"
+                        placeholder="Ex: 30"
+                        value={currentPelada.gkPenaltyFee ?? ''}
+                        onChange={(e) =>
+                          updatePelada(currentPelada.id, {
+                            gkPenaltyFee: e.target.value === '' ? 0 : Number(e.target.value),
+                          })
+                        }
+                        className="w-full min-h-[42px] px-3 rounded-lg bg-white border border-slate-200 font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
           </div>
 

@@ -5,6 +5,8 @@ export interface TeamDrawOptions {
   playersPerTeam: number;
   mode: DrawMode;
   incompatibilities: IncompatibilityRule[];
+  sport?: SportType;
+  keepGoalkeepers?: boolean;
 }
 
 export function drawBalancedTeams({
@@ -12,6 +14,8 @@ export function drawBalancedTeams({
   playersPerTeam,
   mode,
   incompatibilities,
+  sport,
+  keepGoalkeepers,
 }: TeamDrawOptions): TeamPlayerSlot[][] {
   if (activePlayers.length < 2) return [];
 
@@ -39,7 +43,13 @@ export function drawBalancedTeams({
     let draftPool: Player[];
 
     if (isRandomMode) {
-      draftPool = pool;
+      if (sport === 'futebol' && keepGoalkeepers) {
+        const gks = pool.filter((p) => Boolean(p.isSpecial));
+        const others = pool.filter((p) => !p.isSpecial);
+        draftPool = [...gks, ...others];
+      } else {
+        draftPool = pool;
+      }
     } else {
       const women = pool.filter((p) => p.gender === 'F');
       const specials = pool.filter((p) => p.gender !== 'F' && p.isSpecial);
@@ -119,8 +129,26 @@ export function drawBalancedTeams({
     if (penalty === 0) break;
   }
 
-  return bestTeams.map((team) => {
-    const slots: TeamPlayerSlot[] = team.map((p) => ({
+  const pinSpecialFirst = sport === 'futebol';
+
+  // For Football with fixed goalkeepers, place teams that have a GK first (Time 1, Time 2...)
+  const orderedBestTeams =
+    sport === 'futebol' && keepGoalkeepers
+      ? [
+          ...bestTeams.filter((team) => team.some((p) => Boolean(p.isSpecial))),
+          ...bestTeams.filter((team) => !team.some((p) => Boolean(p.isSpecial))),
+        ]
+      : bestTeams;
+
+  return orderedBestTeams.map((team) => {
+    const orderedTeam = pinSpecialFirst
+      ? [
+          ...team.filter((p) => Boolean(p.isSpecial)),
+          ...team.filter((p) => !p.isSpecial),
+        ]
+      : team;
+
+    const slots: TeamPlayerSlot[] = orderedTeam.map((p) => ({
       id: p.id,
       name: p.name,
       rating: p.rating,

@@ -198,6 +198,8 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
       playersPerTeam,
       mode: currentPelada.drawMode || 'balanced',
       incompatibilities,
+      sport: currentPelada.sport,
+      keepGoalkeepers,
     });
     setTeams(drawn);
     setSelectedSwap(null);
@@ -212,6 +214,13 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
       activeMatch: null,
     });
     notify(`${drawn.length} times sorteados!`);
+  };
+
+  const pinGoalkeepersAtTop = (team: TeamPlayerSlot[]): TeamPlayerSlot[] => {
+    const gks = team.filter((slot) => !slot.isGhost && Boolean(slot.isSpecial));
+    const outfield = team.filter((slot) => !slot.isGhost && !slot.isSpecial);
+    const ghosts = team.filter((slot) => Boolean(slot.isGhost));
+    return [...gks, ...outfield, ...ghosts];
   };
 
   const handleTapSlot = async (tIdx: number, pIdx: number) => {
@@ -231,6 +240,13 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
     const b = nextTeams[tIdx][pIdx];
     nextTeams[selectedSwap.tIdx][selectedSwap.pIdx] = b;
     nextTeams[tIdx][pIdx] = a;
+
+    if (!isVolley && (a?.isSpecial || b?.isSpecial)) {
+      nextTeams[selectedSwap.tIdx] = pinGoalkeepersAtTop(nextTeams[selectedSwap.tIdx]);
+      if (tIdx !== selectedSwap.tIdx) {
+        nextTeams[tIdx] = pinGoalkeepersAtTop(nextTeams[tIdx]);
+      }
+    }
 
     setSwapHistory((prev) => [...prev.slice(-15), prevCopy]);
     setTeams(nextTeams);
@@ -280,10 +296,20 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
     preferredDonorIdx?: number | null
   ): {
     nextTeams: TeamPlayerSlot[][];
-    transfers: Array<{ gkName: string; fromIdx: number; toIdx: number }>;
+    transfers: Array<{
+      gkName: string;
+      swappedOutName?: string;
+      fromIdx: number;
+      toIdx: number;
+    }>;
   } => {
     const nextTeams = sourceTeams.map((team) => [...team]);
-    const transfers: Array<{ gkName: string; fromIdx: number; toIdx: number }> = [];
+    const transfers: Array<{
+      gkName: string;
+      swappedOutName?: string;
+      fromIdx: number;
+      toIdx: number;
+    }> = [];
 
     if (!keepGoalkeepers || nextTeams.length < 3) {
       return { nextTeams, transfers };
@@ -298,22 +324,64 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
       if (gkPos < 0) return;
 
       const [gkSlot] = donor.splice(gkPos, 1);
-      if (donor.length < playersPerTeam) {
-        donor.push({
-          id: `vaga_${Math.random().toString(36).substring(2, 9)}`,
-          name: 'Vaga Livre',
-          isGhost: true,
-        });
-      }
-
       const receiver = nextTeams[receiverIdx];
       const ghostIdx = receiver.findIndex((slot) => slot.isGhost);
-      if (ghostIdx >= 0) {
-        receiver.splice(ghostIdx, 1);
-      }
-      receiver.unshift(gkSlot);
+      let swappedOutName: string | undefined;
 
-      transfers.push({ gkName: gkSlot.name, fromIdx: donorIdx, toIdx: receiverIdx });
+      if (ghostIdx >= 0) {
+        // Receiver has an open "+ Vaga" slot: GK fills it directly
+        receiver.splice(ghostIdx, 1);
+        receiver.unshift(gkSlot);
+        if (donor.length < playersPerTeam) {
+          donor.push({
+            id: `vaga_${Math.random().toString(36).substring(2, 9)}`,
+            name: 'Vaga Livre',
+            isGhost: true,
+          });
+        }
+      } else if (receiver.length >= playersPerTeam) {
+        // Receiver is already full (e.g. 5 outfield players): swap 1 outfield player back to donor so both teams keep exact size
+        let swapOutIdx = -1;
+        for (let i = receiver.length - 1; i >= 0; i--) {
+          if (!receiver[i].isGhost && !receiver[i].isSpecial) {
+            swapOutIdx = i;
+            break;
+          }
+        }
+        if (swapOutIdx >= 0) {
+          const [outfieldPlayer] = receiver.splice(swapOutIdx, 1);
+          swappedOutName = outfieldPlayer.name;
+          const donorGhostIdx = donor.findIndex((slot) => slot.isGhost);
+          if (donorGhostIdx >= 0) {
+            donor.splice(donorGhostIdx, 1);
+          }
+          donor.push(outfieldPlayer);
+        } else if (donor.length < playersPerTeam) {
+          donor.push({
+            id: `vaga_${Math.random().toString(36).substring(2, 9)}`,
+            name: 'Vaga Livre',
+            isGhost: true,
+          });
+        }
+        receiver.unshift(gkSlot);
+      } else {
+        // Receiver still has room (< playersPerTeam)
+        receiver.unshift(gkSlot);
+        if (donor.length < playersPerTeam) {
+          donor.push({
+            id: `vaga_${Math.random().toString(36).substring(2, 9)}`,
+            name: 'Vaga Livre',
+            isGhost: true,
+          });
+        }
+      }
+
+      transfers.push({
+        gkName: gkSlot.name,
+        swappedOutName,
+        fromIdx: donorIdx,
+        toIdx: receiverIdx,
+      });
     };
 
     const playingIndices = [t1, t2];
@@ -343,10 +411,33 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
     return { nextTeams, transfers };
   };
 
+  const formatGkTransferNote = (
+    transfers: Array<{
+      gkName: string;
+      swappedOutName?: string;
+      fromIdx: number;
+      toIdx: number;
+    }>
+  ) =>
+    transfers
+      .map((tr) =>
+        tr.swappedOutName
+          ? `${firstName(tr.gkName)} → ${getTeamName(tr.toIdx)} (${firstName(
+              tr.swappedOutName
+            )} → ${getTeamName(tr.fromIdx)})`
+          : `${firstName(tr.gkName)} → ${getTeamName(tr.toIdx)}`
+      )
+      .join(', ');
+
   const selectMatchSide = async (side: 't1' | 't2', teamIdx: number) => {
     const nextMatch = { ...currentMatch, [side]: teamIdx };
     let nextTeams = teams;
-    let gkTransfers: Array<{ gkName: string; fromIdx: number; toIdx: number }> = [];
+    let gkTransfers: Array<{
+      gkName: string;
+      swappedOutName?: string;
+      fromIdx: number;
+      toIdx: number;
+    }> = [];
 
     if (
       keepGoalkeepers &&
@@ -375,10 +466,7 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
     }
 
     if (gkTransfers.length > 0) {
-      const summary = gkTransfers
-        .map((tr) => `${firstName(tr.gkName)} → ${getTeamName(tr.toIdx)}`)
-        .join(', ');
-      notify(`🧤 Goleiro movido automático: ${summary}`, 'info');
+      notify(`🧤 Goleiro ajustado: ${formatGkTransferNote(gkTransfers)}`, 'info');
     }
   };
 
@@ -458,7 +546,12 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
 
     let nextTeams = teams;
     let nextMatch: { t1: number | ''; t2: number | '' } = { t1: '', t2: '' };
-    let gkTransfers: Array<{ gkName: string; fromIdx: number; toIdx: number }> = [];
+    let gkTransfers: Array<{
+      gkName: string;
+      swappedOutName?: string;
+      fromIdx: number;
+      toIdx: number;
+    }> = [];
 
     if (keepGoalkeepers && winnerIdx !== null && teams.length >= 3) {
       const loserIdx = winnerIdx === t1 ? t2 : t1;
@@ -490,11 +583,7 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
 
     const scoreSuffix = finalScore ? ` (${finalScore.s1}×${finalScore.s2})` : '';
     const gkSuffix =
-      gkTransfers.length > 0
-        ? ` · 🧤 ${gkTransfers
-            .map((tr) => `${firstName(tr.gkName)} → ${getTeamName(tr.toIdx)}`)
-            .join(', ')}`
-        : '';
+      gkTransfers.length > 0 ? ` · 🧤 ${formatGkTransferNote(gkTransfers)}` : '';
 
     if (winnerIdx === null) {
       notify(`Empate registrado${scoreSuffix}!`);

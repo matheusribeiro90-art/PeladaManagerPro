@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Clock,
   Copy,
   ExternalLink,
   Lock,
@@ -19,7 +20,9 @@ import {
   computeSeasonMvpStandings,
   createMvpRoundFromPlayers,
   DEFAULT_MVP_POINTS,
+  formatMvpCloseDeadline,
   getMvpAwardTitle,
+  isMvpRoundClosed,
 } from '../../services/mvpVoting';
 import type { MvpVoteRound } from '../../types/pelada';
 
@@ -36,6 +39,12 @@ export const MvpTab: React.FC = () => {
   } = usePelada();
 
   const [sendingBot, setSendingBot] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
 
   if (!currentPelada) return null;
 
@@ -44,13 +53,14 @@ export const MvpTab: React.FC = () => {
     : 'bg-emerald-700 hover:bg-emerald-800 text-white';
 
   const rounds = currentPelada.mvpRounds || [];
-  const openRound = rounds.find((r) => r.status === 'open') || null;
-  const closedRounds = rounds.filter((r) => r.status === 'closed');
+  const openRound = rounds.find((r) => !isMvpRoundClosed(r, now)) || null;
+  const closedRounds = rounds.filter((r) => isMvpRoundClosed(r, now));
   const awardTitle = getMvpAwardTitle(currentPelada.sport);
   const voteMode = currentPelada.mvpVoteMode || 'top3';
+  const autoCloseHours = Number(currentPelada.mvpAutoCloseHours || 0);
   const pts = currentPelada.mvpPointsConfig || DEFAULT_MVP_POINTS;
 
-  const seasonStandings = useMemo(() => computeSeasonMvpStandings(rounds), [rounds]);
+  const seasonStandings = useMemo(() => computeSeasonMvpStandings(rounds), [rounds, now]);
 
   const handleOpenManualRound = async () => {
     const minNeeded = voteMode === 'single' ? 2 : 4;
@@ -209,6 +219,8 @@ export const MvpTab: React.FC = () => {
             {voteMode === 'single'
               ? `Voto Único (1 jogador) · ${pts.first} ${pts.first === 1 ? 'pt' : 'pts'} por voto`
               : `Pontuação paralela Top 3: 🥇 ${pts.first} pts · 🥈 ${pts.second} pts · 🥉 ${pts.third} pts`}
+            {' · '}
+            {autoCloseHours > 0 ? `Fecha automático em ${autoCloseHours}h` : 'Fechamento manual'}
           </p>
         </div>
 
@@ -235,6 +247,16 @@ export const MvpTab: React.FC = () => {
               <h3 className="font-display text-lg font-bold text-slate-900 mt-0.5">
                 {openRound.votes.length} de {openRound.eligibleVoters.length} mensalistas votaram
               </h3>
+              {openRound.closesAt ? (
+                <p className="text-xs text-amber-700 font-semibold mt-1 inline-flex items-center gap-1.5">
+                  <Clock size={13} className="shrink-0" />
+                  <span>{formatMvpCloseDeadline(openRound.closesAt, now)}</span>
+                </p>
+              ) : (
+                <p className="text-xs text-slate-500 mt-1">
+                  Fechamento manual — encerre quando quiser
+                </p>
+              )}
             </div>
 
             {isAdmin && (

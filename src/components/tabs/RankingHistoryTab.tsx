@@ -3,7 +3,7 @@ import { Calendar, Medal, Minus, Plus, Trash2, Trophy } from 'lucide-react';
 import { usePelada } from '../../context/PeladaContext';
 
 type SubMode = 'ranking' | 'historico';
-type RankSort = 'wins' | 'winRate' | 'matches';
+type RankSort = 'wins' | 'winRate' | 'matches' | 'goals' | 'assists';
 
 function getYearKey(dateStr?: string): string {
   if (!dateStr) return '';
@@ -83,7 +83,15 @@ export const RankingHistoryTab: React.FC = () => {
   const rankingRows = useMemo(() => {
     const map = new Map<
       string,
-      { id: string; name: string; wins: number; matches: number; winRate: number }
+      {
+        id: string;
+        name: string;
+        wins: number;
+        matches: number;
+        winRate: number;
+        goals: number;
+        assists: number;
+      }
     >();
 
     const targetSessions =
@@ -100,30 +108,47 @@ export const RankingHistoryTab: React.FC = () => {
           wins: 0,
           matches: 0,
           winRate: 0,
+          goals: 0,
+          assists: 0,
         };
         prev.name = displayName;
         prev.wins += Number(st.wins || 0);
         prev.matches += Number(st.matches || 0);
+        prev.goals += Number(st.goals || 0);
+        prev.assists += Number(st.assists || 0);
         prev.winRate = prev.matches > 0 ? Math.round((prev.wins / prev.matches) * 100) : 0;
         map.set(pid, prev);
       });
     });
 
+    const effectiveSort: RankSort =
+      isVolley && (sortBy === 'goals' || sortBy === 'assists') ? 'wins' : sortBy;
+
     return Array.from(map.values())
       .filter((r) => r.matches >= minMatches)
       .sort((a, b) => {
-        if (sortBy === 'winRate') {
+        if (effectiveSort === 'goals') {
+          if (b.goals !== a.goals) return b.goals - a.goals;
+          if (b.assists !== a.assists) return b.assists - a.assists;
+          return b.wins - a.wins;
+        }
+        if (effectiveSort === 'assists') {
+          if (b.assists !== a.assists) return b.assists - a.assists;
+          if (b.goals !== a.goals) return b.goals - a.goals;
+          return b.wins - a.wins;
+        }
+        if (effectiveSort === 'winRate') {
           if (b.winRate !== a.winRate) return b.winRate - a.winRate;
           return b.wins - a.wins;
         }
-        if (sortBy === 'matches') {
+        if (effectiveSort === 'matches') {
           if (b.matches !== a.matches) return b.matches - a.matches;
           return b.wins - a.wins;
         }
         if (b.wins !== a.wins) return b.wins - a.wins;
         return b.winRate - a.winRate;
       });
-  }, [monthFilter, yearHistory, playerNameById, minMatches, sortBy]);
+  }, [monthFilter, yearHistory, playerNameById, minMatches, sortBy, isVolley]);
 
   const handleYearChange = (nextYear: string) => {
     setSelectedYear(nextYear);
@@ -146,6 +171,8 @@ export const RankingHistoryTab: React.FC = () => {
   };
 
   const podium = rankingRows.slice(0, 3);
+  const activeSort: RankSort =
+    isVolley && (sortBy === 'goals' || sortBy === 'assists') ? 'wins' : sortBy;
 
   return (
     <div className="space-y-6">
@@ -208,7 +235,7 @@ export const RankingHistoryTab: React.FC = () => {
             </select>
 
             <select
-              value={sortBy}
+              value={activeSort}
               onChange={(e) => setSortBy(e.target.value as RankSort)}
               aria-label="Ordenar ranking"
               className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800"
@@ -216,6 +243,8 @@ export const RankingHistoryTab: React.FC = () => {
               <option value="wins">Ordenar: Vitórias</option>
               <option value="winRate">Ordenar: Aproveitamento</option>
               <option value="matches">Ordenar: Jogos</option>
+              {!isVolley && <option value="goals">Ordenar: ⚽ Artilharia (Gols)</option>}
+              {!isVolley && <option value="assists">Ordenar: 👟 Assistências</option>}
             </select>
 
             {/* Tactile Minimum Games Stepper (- / N / +) */}
@@ -272,6 +301,13 @@ export const RankingHistoryTab: React.FC = () => {
                     'text-slate-400',
                     'text-amber-700',
                   ];
+                  const primaryStat =
+                    !isVolley && activeSort === 'goals'
+                      ? `${player.goals}⚽`
+                      : !isVolley && activeSort === 'assists'
+                      ? `${player.assists}👟`
+                      : `${player.wins}V`;
+
                   return (
                     <div
                       key={player.id}
@@ -292,10 +328,12 @@ export const RankingHistoryTab: React.FC = () => {
                       </div>
                       <div className="text-right shrink-0">
                         <p className={`font-mono tabular-nums text-lg font-bold ${accentText}`}>
-                          {player.wins}V
+                          {primaryStat}
                         </p>
                         <p className="font-mono tabular-nums text-xs text-slate-500">
-                          {player.winRate}% · {player.matches}J
+                          {isVolley
+                            ? `${player.winRate}% · ${player.matches}J`
+                            : `${player.wins}V · ${player.goals}⚽ · ${player.assists}👟`}
                         </p>
                       </div>
                     </div>
@@ -306,37 +344,79 @@ export const RankingHistoryTab: React.FC = () => {
 
             {/* Full Table */}
             <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
-              <div className="grid grid-cols-12 px-4 py-3 bg-slate-50 border-b border-slate-100 text-xs font-semibold text-slate-500">
-                <span className="col-span-1">#</span>
-                <span className="col-span-5">Jogador</span>
-                <span className="col-span-2 text-right">Vitórias</span>
-                <span className="col-span-2 text-right">Jogos</span>
-                <span className="col-span-2 text-right">Aprov.</span>
-              </div>
-              <div className="divide-y divide-slate-100">
-                {rankingRows.map((row, idx) => (
-                  <div
-                    key={row.id}
-                    className="grid grid-cols-12 items-center px-4 py-3 text-sm"
-                  >
-                    <span className="col-span-1 font-mono tabular-nums text-xs font-bold text-slate-400">
-                      {idx + 1}
-                    </span>
-                    <span className="col-span-5 font-semibold text-slate-900 truncate pr-2">
-                      {row.name}
-                    </span>
-                    <span className={`col-span-2 text-right font-mono tabular-nums font-bold ${accentText}`}>
-                      {row.wins}
-                    </span>
-                    <span className="col-span-2 text-right font-mono tabular-nums text-slate-600">
-                      {row.matches}
-                    </span>
-                    <span className="col-span-2 text-right font-mono tabular-nums font-semibold text-slate-800">
-                      {row.winRate}%
-                    </span>
+              {isVolley ? (
+                <>
+                  <div className="grid grid-cols-12 px-4 py-3 bg-slate-50 border-b border-slate-100 text-xs font-semibold text-slate-500">
+                    <span className="col-span-1">#</span>
+                    <span className="col-span-5">Jogador</span>
+                    <span className="col-span-2 text-right">Vitórias</span>
+                    <span className="col-span-2 text-right">Jogos</span>
+                    <span className="col-span-2 text-right">Aprov.</span>
                   </div>
-                ))}
-              </div>
+                  <div className="divide-y divide-slate-100">
+                    {rankingRows.map((row, idx) => (
+                      <div
+                        key={row.id}
+                        className="grid grid-cols-12 items-center px-4 py-3 text-sm"
+                      >
+                        <span className="col-span-1 font-mono tabular-nums text-xs font-bold text-slate-400">
+                          {idx + 1}
+                        </span>
+                        <span className="col-span-5 font-semibold text-slate-900 truncate pr-2">
+                          {row.name}
+                        </span>
+                        <span className={`col-span-2 text-right font-mono tabular-nums font-bold ${accentText}`}>
+                          {row.wins}
+                        </span>
+                        <span className="col-span-2 text-right font-mono tabular-nums text-slate-600">
+                          {row.matches}
+                        </span>
+                        <span className="col-span-2 text-right font-mono tabular-nums font-semibold text-slate-800">
+                          {row.winRate}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-12 px-3 sm:px-4 py-3 bg-slate-50 border-b border-slate-100 text-[11px] sm:text-xs font-semibold text-slate-500">
+                    <span className="col-span-1">#</span>
+                    <span className="col-span-4">Jogador</span>
+                    <span className="col-span-2 text-right">⚽</span>
+                    <span className="col-span-2 text-right">👟</span>
+                    <span className="col-span-1 text-right">V</span>
+                    <span className="col-span-2 text-right">Aprov.</span>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {rankingRows.map((row, idx) => (
+                      <div
+                        key={row.id}
+                        className="grid grid-cols-12 items-center px-3 sm:px-4 py-3 text-xs sm:text-sm"
+                      >
+                        <span className="col-span-1 font-mono tabular-nums text-xs font-bold text-slate-400">
+                          {idx + 1}
+                        </span>
+                        <span className="col-span-4 font-semibold text-slate-900 truncate pr-1.5">
+                          {row.name}
+                        </span>
+                        <span className="col-span-2 text-right font-mono tabular-nums font-bold text-slate-900">
+                          {row.goals}
+                        </span>
+                        <span className="col-span-2 text-right font-mono tabular-nums font-semibold text-blue-700">
+                          {row.assists}
+                        </span>
+                        <span className={`col-span-1 text-right font-mono tabular-nums font-bold ${accentText}`}>
+                          {row.wins}
+                        </span>
+                        <span className="col-span-2 text-right font-mono tabular-nums text-slate-600">
+                          {row.winRate}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           </div>
         )
@@ -383,15 +463,23 @@ export const RankingHistoryTab: React.FC = () => {
                   )}
                 </div>
 
-                <div className="p-4 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs">
                   {playersArr.map((st, i) => (
                     <div
                       key={`${st.name}_${i}`}
                       className="flex items-center justify-between gap-2 py-1 border-b border-slate-50"
                     >
                       <span className="text-slate-800 font-medium truncate">{st.name}</span>
-                      <span className="font-mono tabular-nums text-slate-500 shrink-0">
-                        <strong className="text-slate-900">{st.wins}V</strong>/{st.matches}J
+                      <span className="font-mono tabular-nums text-slate-500 shrink-0 inline-flex items-center gap-1.5">
+                        {!isVolley && Number(st.goals || 0) > 0 && (
+                          <span className="text-slate-800 font-semibold">{st.goals}⚽</span>
+                        )}
+                        {!isVolley && Number(st.assists || 0) > 0 && (
+                          <span className="text-blue-700 font-semibold">{st.assists}👟</span>
+                        )}
+                        <span>
+                          <strong className="text-slate-900">{st.wins}V</strong>/{st.matches}J
+                        </span>
                       </span>
                     </div>
                   ))}

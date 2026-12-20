@@ -8,9 +8,11 @@ import {
   ExternalLink,
   Loader2,
   MessageSquare,
+  Minus,
   MonitorPlay,
   Pencil,
   Play,
+  Plus,
   Repeat,
   RotateCcw,
   Send,
@@ -37,7 +39,7 @@ import {
   type TeamPlayerSlot,
 } from '../../types/pelada';
 import { BottomSheet } from '../ui/Primitives';
-import { FullscreenScoreboard } from './FullscreenScoreboard';
+import { FullscreenScoreboard, type ScoreboardPlayerStatsDelta } from './FullscreenScoreboard';
 
 export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGoToTab }) => {
   const {
@@ -84,6 +86,8 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
   const [isRenameTeamsOpen, setIsRenameTeamsOpen] = useState(false);
   const [focusedTeamIdx, setFocusedTeamIdx] = useState<number>(0);
   const [draftTeamNames, setDraftTeamNames] = useState<string[]>([]);
+  const [isGoalsSheetOpen, setIsGoalsSheetOpen] = useState(false);
+  const [goalsSheetScope, setGoalsSheetScope] = useState<'match' | 'all'>('match');
 
   // Hydrate from cloud/demo activeMatch or draftMatch
   useEffect(() => {
@@ -260,9 +264,38 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
     }
   };
 
+  const adjustPlayerGoalAssist = async (
+    player: TeamPlayerSlot,
+    field: 'goals' | 'assists',
+    delta: 1 | -1
+  ) => {
+    if (player.isGhost) return;
+    const nextStats: Record<string | number, SessionPlayerStat> = JSON.parse(
+      JSON.stringify(sessionStats)
+    );
+    const existing = nextStats[player.id] || {
+      name: player.name,
+      wins: 0,
+      matches: 0,
+      goals: 0,
+      assists: 0,
+    };
+    const nextVal = Math.max(0, Number(existing[field] || 0) + delta);
+    nextStats[player.id] = {
+      ...existing,
+      name: player.name,
+      [field]: nextVal,
+    };
+    setSessionStats(nextStats);
+    if (isMatchActive) {
+      await syncMatch(teams, currentMatch, nextStats);
+    }
+  };
+
   const recordMatchResult = async (
     winnerIdx: number | null,
-    finalScore?: { s1: number; s2: number }
+    finalScore?: { s1: number; s2: number },
+    playerStatsDelta?: ScoreboardPlayerStatsDelta
   ) => {
     if (currentMatch.t1 === '' || currentMatch.t2 === '' || currentMatch.t1 === currentMatch.t2) {
       return;
@@ -280,7 +313,7 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
       teams[idx].forEach((slot) => {
         if (slot.isGhost) return;
         if (!nextStats[slot.id]) {
-          nextStats[slot.id] = { name: slot.name, wins: 0, matches: 0 };
+          nextStats[slot.id] = { name: slot.name, wins: 0, matches: 0, goals: 0, assists: 0 };
         }
         nextStats[slot.id].matches += 1;
         if (won) nextStats[slot.id].wins += 1;
@@ -289,6 +322,17 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
 
     applyToTeam(t1, winnerIdx === t1);
     applyToTeam(t2, winnerIdx === t2);
+
+    if (playerStatsDelta) {
+      Object.entries(playerStatsDelta).forEach(([pid, d]) => {
+        const key = nextStats[Number(pid)] ? Number(pid) : pid;
+        if (!nextStats[key]) {
+          nextStats[key] = { name: d.name, wins: 0, matches: 0, goals: 0, assists: 0 };
+        }
+        nextStats[key].goals = Number(nextStats[key].goals || 0) + Number(d.goals || 0);
+        nextStats[key].assists = Number(nextStats[key].assists || 0) + Number(d.assists || 0);
+      });
+    }
 
     const clearedMatch = { t1: '' as const, t2: '' as const };
     setStatsHistory((prev) => [...prev, snapshot]);
@@ -355,10 +399,13 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
     const playerStatsForHistory: Record<string | number, SessionPlayerStat> = {};
     peladaPlayers.forEach((p) => {
       if (confirmedIds.includes(p.id)) {
+        const sGoals = Number(sessionStats[p.id]?.goals || 0);
+        const sAssists = Number(sessionStats[p.id]?.assists || 0);
         playerStatsForHistory[p.id] = {
           name: p.name,
           wins: sessionStats[p.id]?.wins || 0,
           matches: sessionStats[p.id]?.matches || 0,
+          ...(!isVolley ? { goals: sGoals, assists: sAssists } : {}),
         };
       }
     });
@@ -389,7 +436,7 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
     const updatedPlayers = peladaPlayers
       .filter((p) => confirmedIds.includes(p.id))
       .map((p) => {
-        const pSess = sessionStats[p.id] || { wins: 0, matches: 0 };
+        const pSess = sessionStats[p.id] || { wins: 0, matches: 0, goals: 0, assists: 0 };
         let debt = Number(p.debt || 0);
         const debtDetails = [...(p.debtDetails || [])];
 
@@ -414,6 +461,12 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
           ...p,
           wins: Number(p.wins || 0) + pSess.wins,
           matches: Number(p.matches || 0) + pSess.matches,
+          ...(!isVolley
+            ? {
+                goals: Number(p.goals || 0) + Number(pSess.goals || 0),
+                assists: Number(p.assists || 0) + Number(pSess.assists || 0),
+              }
+            : {}),
           debt,
           debtDetails,
           paid: debt === 0,
@@ -768,14 +821,26 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
                             </div>
 
                             {isMatchActive && (
-                              <span
-                                className={`font-mono tabular-nums text-[10px] font-bold shrink-0 ${
-                                  pStats && pStats.wins > 0
-                                    ? 'text-emerald-700'
-                                    : 'text-slate-400'
-                                }`}
-                              >
-                                {pStats?.wins || 0}V
+                              <span className="inline-flex items-center gap-1 shrink-0 font-mono tabular-nums text-[10px] font-bold">
+                                {!isVolley && Number(pStats?.goals || 0) > 0 && (
+                                  <span className="text-slate-700" title="Gols hoje">
+                                    {pStats?.goals}⚽
+                                  </span>
+                                )}
+                                {!isVolley && Number(pStats?.assists || 0) > 0 && (
+                                  <span className="text-blue-700" title="Assistências hoje">
+                                    {pStats?.assists}👟
+                                  </span>
+                                )}
+                                <span
+                                  className={
+                                    pStats && pStats.wins > 0
+                                      ? 'text-emerald-700'
+                                      : 'text-slate-400'
+                                  }
+                                >
+                                  {pStats?.wins || 0}V
+                                </span>
                               </span>
                             )}
                           </button>
@@ -1061,6 +1126,35 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
                     </p>
                   )}
 
+                  {/* Football Goals & Assists Quick Launcher (works in both Modo Rápido & Modo Placar) */}
+                  {!isVolley && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGoalsSheetScope(hasValidMatchup ? 'match' : 'all');
+                        setIsGoalsSheetOpen(true);
+                      }}
+                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <span>⚽ Marcar Gols e Assistências</span>
+                      {(() => {
+                        const totalG = Object.values(sessionStats).reduce(
+                          (acc, s) => acc + Number(s.goals || 0),
+                          0
+                        );
+                        const totalA = Object.values(sessionStats).reduce(
+                          (acc, s) => acc + Number(s.assists || 0),
+                          0
+                        );
+                        return totalG > 0 || totalA > 0 ? (
+                          <span className="font-mono text-[11px] text-emerald-700">
+                            ({totalG}⚽ · {totalA}👟)
+                          </span>
+                        ) : null;
+                      })()}
+                    </button>
+                  )}
+
                   {/* Footer Actions */}
                   <div className="flex gap-2 pt-1">
                     <button
@@ -1158,8 +1252,138 @@ export const TeamsTab: React.FC<{ onGoToTab: (t: ManageTab) => void }> = ({ onGo
           team1Players={teams[Number(currentMatch.t1)] || []}
           team2Players={teams[Number(currentMatch.t2)] || []}
           onCloseWithoutSaving={() => setIsScoreboardOpen(false)}
-          onFinishMatch={(winnerIdx, finalScore) => recordMatchResult(winnerIdx, finalScore)}
+          onFinishMatch={(winnerIdx, finalScore, playerStatsDelta) =>
+            recordMatchResult(winnerIdx, finalScore, playerStatsDelta)
+          }
         />
+      )}
+
+      {/* Football Goals & Assists BottomSheet */}
+      {!isVolley && (
+        <BottomSheet
+          open={isGoalsSheetOpen}
+          onClose={() => setIsGoalsSheetOpen(false)}
+          title="⚽ Gols e Assistências"
+          subtitle="As marcações somam automaticamente no ranking do futebol"
+          footer={
+            <button
+              type="button"
+              onClick={() => setIsGoalsSheetOpen(false)}
+              className={`w-full min-h-[46px] rounded-xl font-semibold text-sm ${accentBtn}`}
+            >
+              Concluir
+            </button>
+          }
+        >
+          <div className="space-y-4">
+            {hasValidMatchup && (
+              <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setGoalsSheetScope('match')}
+                  className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
+                    goalsSheetScope === 'match'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  Jogo atual
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGoalsSheetScope('all')}
+                  className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
+                    goalsSheetScope === 'all'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  Todos os times
+                </button>
+              </div>
+            )}
+
+            {(goalsSheetScope === 'match' && hasValidMatchup
+              ? [Number(currentMatch.t1), Number(currentMatch.t2)]
+              : teams.map((_, idx) => idx)
+            ).map((tIdx) => {
+              const teamSlots = (teams[tIdx] || []).filter((p) => !p.isGhost);
+              if (teamSlots.length === 0) return null;
+              return (
+                <div key={`ga-team-${tIdx}`} className="space-y-1.5">
+                  <p className="text-xs font-bold text-emerald-800 px-1">
+                    {getTeamName(tIdx)}
+                  </p>
+                  <div className="bg-slate-50 rounded-2xl border border-slate-200/80 divide-y divide-slate-200/60 overflow-hidden">
+                    {teamSlots.map((slot) => {
+                      const g = Number(sessionStats[slot.id]?.goals || 0);
+                      const a = Number(sessionStats[slot.id]?.assists || 0);
+                      return (
+                        <div
+                          key={`ga-p-${slot.id}`}
+                          className="px-3 py-2.5 flex items-center justify-between gap-2 bg-white"
+                        >
+                          <span className="text-sm font-semibold text-slate-900 truncate min-w-0 flex-1">
+                            {slot.name}
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {/* Goals stepper */}
+                            <div className="flex items-center bg-slate-100 rounded-xl p-0.5">
+                              <button
+                                type="button"
+                                onClick={() => adjustPlayerGoalAssist(slot, 'goals', -1)}
+                                disabled={g === 0}
+                                aria-label={`Remover gol de ${slot.name}`}
+                                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-600 hover:bg-white disabled:opacity-30"
+                              >
+                                <Minus size={13} />
+                              </button>
+                              <span className="min-w-[34px] text-center font-mono tabular-nums text-xs font-bold text-slate-900">
+                                ⚽{g}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => adjustPlayerGoalAssist(slot, 'goals', 1)}
+                                aria-label={`Adicionar gol para ${slot.name}`}
+                                className="w-7 h-7 rounded-lg flex items-center justify-center text-emerald-700 hover:bg-white"
+                              >
+                                <Plus size={13} />
+                              </button>
+                            </div>
+
+                            {/* Assists stepper */}
+                            <div className="flex items-center bg-slate-100 rounded-xl p-0.5">
+                              <button
+                                type="button"
+                                onClick={() => adjustPlayerGoalAssist(slot, 'assists', -1)}
+                                disabled={a === 0}
+                                aria-label={`Remover assistência de ${slot.name}`}
+                                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-600 hover:bg-white disabled:opacity-30"
+                              >
+                                <Minus size={13} />
+                              </button>
+                              <span className="min-w-[34px] text-center font-mono tabular-nums text-xs font-bold text-blue-800">
+                                👟{a}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => adjustPlayerGoalAssist(slot, 'assists', 1)}
+                                aria-label={`Adicionar assistência para ${slot.name}`}
+                                className="w-7 h-7 rounded-lg flex items-center justify-center text-blue-700 hover:bg-white"
+                              >
+                                <Plus size={13} />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </BottomSheet>
       )}
 
       {/* Rename Teams BottomSheet */}

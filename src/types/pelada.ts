@@ -41,6 +41,8 @@ export interface SessionPlayerStat {
   name: string;
   wins: number;
   matches: number;
+  goals?: number;
+  assists?: number;
 }
 
 export interface MatchHistoryItem {
@@ -97,6 +99,7 @@ export interface MvpVoteRound {
   pointsConfig: MvpPointsConfig;
   votes: MvpVoteEntry[];
   createdAt: number;
+  closesAt?: number | null;
 }
 
 export interface TeamPlayerSlot {
@@ -160,6 +163,7 @@ export interface Pelada {
   botDaysRenewal?: number;
   mvpVotingEnabled?: boolean;
   mvpVoteMode?: MvpVoteMode;
+  mvpAutoCloseHours?: number | null;
   mvpPointsConfig?: MvpPointsConfig;
   mvpRounds?: MvpVoteRound[];
 }
@@ -180,6 +184,8 @@ export interface Player {
   paid?: boolean;
   wins?: number;
   matches?: number;
+  goals?: number;
+  assists?: number;
 }
 
 export interface AppUser {

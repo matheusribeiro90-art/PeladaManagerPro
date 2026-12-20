@@ -394,6 +394,48 @@ export const GroupSettingsSheet: React.FC<Props> = ({ open, onClose }) => {
                       ))}
                     </div>
                   )}
+
+                  {/* Auto-Close Schedule Selector (Manual vs 12h / 24h / 48h) */}
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wide mb-1.5">
+                      Encerramento da votação
+                    </label>
+                    <div className="grid grid-cols-4 p-1 bg-white/80 border border-amber-200/80 rounded-xl gap-1">
+                      {(
+                        [
+                          [0, 'Manual'],
+                          [12, '12h'],
+                          [24, '24h'],
+                          [48, '48h'],
+                        ] as const
+                      ).map(([hrs, label]) => {
+                        const active = Number(currentPelada.mvpAutoCloseHours || 0) === hrs;
+                        return (
+                          <button
+                            key={hrs}
+                            type="button"
+                            onClick={() =>
+                              updatePelada(currentPelada.id, {
+                                mvpAutoCloseHours: hrs === 0 ? null : hrs,
+                              })
+                            }
+                            className={`min-h-[36px] rounded-lg text-xs font-bold transition-colors ${
+                              active
+                                ? 'bg-slate-900 text-white shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[11px] text-slate-600 mt-1.5 leading-snug">
+                      {Number(currentPelada.mvpAutoCloseHours || 0) > 0
+                        ? `Fecha sozinha ${currentPelada.mvpAutoCloseHours}h após encerrar a pelada (você ainda pode encerrar antes se quiser).`
+                        : 'Fica aberta até você clicar em "Encerrar e Revelar Pódio" na aba Craque.'}
+                    </p>
+                  </div>
                 </div>
               );
             })()}

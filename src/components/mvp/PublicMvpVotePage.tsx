@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
+  Clock,
   Lock,
   RotateCcw,
   ShieldCheck,
@@ -12,9 +13,11 @@ import {
   computeRoundStandings,
   DEFAULT_MVP_POINTS,
   fetchPublicPeladaForVoting,
+  formatMvpCloseDeadline,
   getLocalVotedMarker,
   getMvpAwardTitle,
   getOrCreateDeviceId,
+  isMvpRoundClosed,
   setLocalVotedMarker,
   submitPublicMvpVote,
 } from '../../services/mvpVoting';
@@ -47,11 +50,17 @@ export const PublicMvpVotePage: React.FC<PublicMvpVotePageProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [justVoted, setJustVoted] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
 
   const deviceId = useMemo(() => getOrCreateDeviceId(), []);
   const [localLockName, setLocalLockName] = useState<string | null>(() =>
     getLocalVotedMarker(roundId)
   );
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -184,6 +193,11 @@ export const PublicMvpVotePage: React.FC<PublicMvpVotePageProps> = ({
         const rounds = [...(pelada.mvpRounds || [])];
         const idx = rounds.findIndex((r) => Number(r.id) === Number(roundId));
         if (idx !== -1) {
+          if (isMvpRoundClosed(rounds[idx])) {
+            setSubmitError('O prazo desta votação já terminou e ela foi encerrada automaticamente.');
+            setNow(Date.now());
+            return;
+          }
           const updatedRound: MvpVoteRound = {
             ...rounds[idx],
             votes: [...(rounds[idx].votes || []), entry],
@@ -220,9 +234,13 @@ export const PublicMvpVotePage: React.FC<PublicMvpVotePageProps> = ({
     return round.candidates.find((c) => Number(c.id) === id)?.name || '';
   };
 
+  const isRoundClosed = Boolean(round && isMvpRoundClosed(round, now));
+  const closeDeadlineText =
+    round && !isRoundClosed ? formatMvpCloseDeadline(round.closesAt, now) : null;
+
   const closedStandings = useMemo(
-    () => (round && round.status === 'closed' ? computeRoundStandings(round) : []),
-    [round]
+    () => (round && isRoundClosed ? computeRoundStandings(round) : []),
+    [round, isRoundClosed]
   );
 
   return (
@@ -294,10 +312,16 @@ export const PublicMvpVotePage: React.FC<PublicMvpVotePageProps> = ({
                   </>
                 )}
               </p>
+              {closeDeadlineText && (
+                <p className="text-xs text-amber-300/95 font-medium inline-flex items-center gap-1.5 pt-0.5">
+                  <Clock size={13} className="shrink-0" />
+                  <span>{closeDeadlineText}</span>
+                </p>
+              )}
             </section>
 
-            {/* STATE A: Round Closed — Show Official Podium */}
-            {round.status === 'closed' ? (
+            {/* STATE A: Round Closed (manually or automatically by deadline) — Show Official Podium */}
+            {isRoundClosed ? (
               <section className="bg-white rounded-3xl border border-slate-200/80 p-6 space-y-5">
                 <div className="text-center space-y-1">
                   <span className="text-3xl block">🏆</span>

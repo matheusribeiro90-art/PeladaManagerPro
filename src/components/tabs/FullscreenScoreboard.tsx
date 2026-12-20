@@ -14,6 +14,22 @@ import type { TeamPlayerSlot } from '../../types/pelada';
 
 type ScoreRule = 'free' | '15_win2' | '15_direct' | '21_win2' | '25_win2';
 
+export interface ScoreboardPlayerStatsDelta {
+  [playerId: string]: {
+    name: string;
+    goals: number;
+    assists: number;
+  };
+}
+
+interface GoalEventRecord {
+  side: 1 | 2;
+  scorerId?: number | string;
+  scorerName?: string;
+  assistId?: number | string;
+  assistName?: string;
+}
+
 const RULE_OPTIONS: Array<{ id: ScoreRule; label: string; target?: number; winByTwo?: boolean }> = [
   { id: '15_win2', label: '15 pts (vai a 2)', target: 15, winByTwo: true },
   { id: '15_direct', label: '15 direto', target: 15, winByTwo: false },
@@ -32,7 +48,11 @@ interface FullscreenScoreboardProps {
   team1Players: TeamPlayerSlot[];
   team2Players: TeamPlayerSlot[];
   onCloseWithoutSaving: () => void;
-  onFinishMatch: (winnerIdx: number | null, finalScore: { s1: number; s2: number }) => void;
+  onFinishMatch: (
+    winnerIdx: number | null,
+    finalScore: { s1: number; s2: number },
+    playerStatsDelta?: ScoreboardPlayerStatsDelta
+  ) => void;
 }
 
 export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
@@ -54,6 +74,13 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
   const [isLandscapeFullscreen, setIsLandscapeFullscreen] = useState(false);
 
+  // Football goal/assist tracking
+  const [askGoalAuthor, setAskGoalAuthor] = useState(!isVolley);
+  const [goalEvents, setGoalEvents] = useState<GoalEventRecord[]>([]);
+  const [pendingGoalSide, setPendingGoalSide] = useState<1 | 2 | null>(null);
+  const [pickedScorerId, setPickedScorerId] = useState<number | string | null>(null);
+  const [pickedAssistId, setPickedAssistId] = useState<number | string | null>(null);
+
   const label1 = (team1Name || '').trim() || `Time ${team1Idx + 1}`;
   const label2 = (team2Name || '').trim() || `Time ${team2Idx + 1}`;
 
@@ -65,6 +92,11 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
       setSwappedSides(false);
       setShowFinishConfirm(false);
       setRule(isVolley ? '15_win2' : 'free');
+      setAskGoalAuthor(!isVolley);
+      setGoalEvents([]);
+      setPendingGoalSide(null);
+      setPickedScorerId(null);
+      setPickedAssistId(null);
     }
   }, [open, team1Idx, team2Idx, isVolley]);
 
@@ -143,13 +175,13 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
       try {
         await orientationApi?.lock?.('landscape');
       } catch {
-        // Some browsers (e.g. iOS Safari or desktop) ignore orientation lock; user can still rotate physically
+        // Ignore if browser restricts orientation lock
       }
     } catch {
       try {
         await orientationApi?.lock?.('landscape');
       } catch {
-        // Device will rotate naturally via OS auto-rotate
+        // Device rotates naturally via OS auto-rotate
       }
     }
   };
@@ -161,6 +193,75 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
       .filter((p) => !p.isGhost)
       .map((p) => String(p.name || '').trim().split(/\s+/)[0])
       .join(', ');
+
+  const handleScoreIncrement = (side: 1 | 2) => {
+    if (side === 1) setScore1((s) => s + 1);
+    else setScore2((s) => s + 1);
+
+    if (!isVolley && askGoalAuthor) {
+      setPendingGoalSide(side);
+      setPickedScorerId(null);
+      setPickedAssistId(null);
+    }
+  };
+
+  const handleScoreDecrement = (side: 1 | 2) => {
+    if (side === 1) setScore1((s) => Math.max(0, s - 1));
+    else setScore2((s) => Math.max(0, s - 1));
+
+    if (!isVolley) {
+      setGoalEvents((prev) => {
+        for (let i = prev.length - 1; i >= 0; i--) {
+          if (prev[i].side === side) {
+            return [...prev.slice(0, i), ...prev.slice(i + 1)];
+          }
+        }
+        return prev;
+      });
+    }
+  };
+
+  const pendingTeamPlayers = (
+    pendingGoalSide === 1 ? team1Players : pendingGoalSide === 2 ? team2Players : []
+  ).filter((p) => !p.isGhost);
+
+  const confirmGoalAuthor = () => {
+    if (pendingGoalSide && (pickedScorerId !== null || pickedAssistId !== null)) {
+      const scorer = pendingTeamPlayers.find((p) => p.id === pickedScorerId);
+      const assister = pendingTeamPlayers.find((p) => p.id === pickedAssistId);
+      setGoalEvents((prev) => [
+        ...prev,
+        {
+          side: pendingGoalSide,
+          scorerId: scorer?.id,
+          scorerName: scorer?.name,
+          assistId: assister?.id,
+          assistName: assister?.name,
+        },
+      ]);
+    }
+    setPendingGoalSide(null);
+    setPickedScorerId(null);
+    setPickedAssistId(null);
+  };
+
+  const buildPlayerStatsDelta = (): ScoreboardPlayerStatsDelta | undefined => {
+    if (isVolley || goalEvents.length === 0) return undefined;
+    const delta: ScoreboardPlayerStatsDelta = {};
+    goalEvents.forEach((ev) => {
+      if (ev.scorerId !== undefined && ev.scorerName) {
+        const key = String(ev.scorerId);
+        if (!delta[key]) delta[key] = { name: ev.scorerName, goals: 0, assists: 0 };
+        delta[key].goals += 1;
+      }
+      if (ev.assistId !== undefined && ev.assistName) {
+        const key = String(ev.assistId);
+        if (!delta[key]) delta[key] = { name: ev.assistName, goals: 0, assists: 0 };
+        delta[key].assists += 1;
+      }
+    });
+    return Object.keys(delta).length > 0 ? delta : undefined;
+  };
 
   const currentRuleObj = RULE_OPTIONS.find((r) => r.id === rule);
 
@@ -193,8 +294,8 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
         names: firstNames(team2Players),
         score: score2,
         status: status2,
-        inc: () => setScore2((s) => s + 1),
-        dec: () => setScore2((s) => Math.max(0, s - 1)),
+        inc: () => handleScoreIncrement(2),
+        dec: () => handleScoreDecrement(2),
         bgClass: 'bg-rose-700 active:bg-rose-800',
       }
     : {
@@ -203,8 +304,8 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
         names: firstNames(team1Players),
         score: score1,
         status: status1,
-        inc: () => setScore1((s) => s + 1),
-        dec: () => setScore1((s) => Math.max(0, s - 1)),
+        inc: () => handleScoreIncrement(1),
+        dec: () => handleScoreDecrement(1),
         bgClass: 'bg-blue-700 active:bg-blue-800',
       };
 
@@ -215,8 +316,8 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
         names: firstNames(team1Players),
         score: score1,
         status: status1,
-        inc: () => setScore1((s) => s + 1),
-        dec: () => setScore1((s) => Math.max(0, s - 1)),
+        inc: () => handleScoreIncrement(1),
+        dec: () => handleScoreDecrement(1),
         bgClass: 'bg-blue-700 active:bg-blue-800',
       }
     : {
@@ -225,8 +326,8 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
         names: firstNames(team2Players),
         score: score2,
         status: status2,
-        inc: () => setScore2((s) => s + 1),
-        dec: () => setScore2((s) => Math.max(0, s - 1)),
+        inc: () => handleScoreIncrement(2),
+        dec: () => handleScoreDecrement(2),
         bgClass: 'bg-rose-700 active:bg-rose-800',
       };
 
@@ -235,11 +336,15 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
   const leadingWinnerName =
     leadingWinnerIdx === team1Idx ? label1 : leadingWinnerIdx === team2Idx ? label2 : '';
 
+  const finishWithWinner = (winnerIdx: number | null) => {
+    onFinishMatch(winnerIdx, { s1: score1, s2: score2 }, buildPlayerStatsDelta());
+  };
+
   return (
     <div className="fixed inset-0 z-[100] bg-slate-950 text-white flex flex-col select-none pt-safe pb-safe">
       {/* Compact Top Control Bar */}
       <div className="px-3 py-2 landscape:py-1.5 flex items-center justify-between gap-2 bg-slate-950 border-b border-white/10 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
           <select
             value={rule}
             onChange={(e) => setRule(e.target.value as ScoreRule)}
@@ -252,6 +357,24 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
               </option>
             ))}
           </select>
+
+          {!isVolley && (
+            <button
+              type="button"
+              onClick={() => setAskGoalAuthor((v) => !v)}
+              title="Perguntar quem fez o gol e deu assistência ao marcar +1"
+              className={`min-h-[38px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 border transition-colors whitespace-nowrap ${
+                askGoalAuthor
+                  ? 'bg-emerald-600/30 border-emerald-400/50 text-emerald-200'
+                  : 'bg-white/10 border-transparent text-white/65'
+              }`}
+            >
+              <span>⚽</span>
+              <span className="hidden sm:inline landscape:inline">
+                {askGoalAuthor ? 'Gols/Assist: ON' : 'Gols/Assist: OFF'}
+              </span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -284,6 +407,7 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
             onClick={() => {
               setScore1(0);
               setScore2(0);
+              setGoalEvents([]);
             }}
             title="Zerar placar"
             aria-label="Zerar placar"
@@ -338,7 +462,7 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
               </p>
             </div>
 
-            {/* Giant Score Numeral — adapts smoothly to portrait phone, landscape phone, and tablet */}
+            {/* Giant Score Numeral */}
             <div className="font-mono tabular-nums font-extrabold leading-none tracking-tighter text-[22vw] landscape:text-[28vh] sm:text-[18vw] lg:text-[14rem] my-auto">
               {side.score}
             </div>
@@ -379,6 +503,100 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
         </button>
       </div>
 
+      {/* Football Goal & Assist Quick Picker Overlay */}
+      {!isVolley && pendingGoalSide !== null && (
+        <div
+          className="fixed inset-0 z-[115] bg-slate-950/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setPendingGoalSide(null)}
+        >
+          <div
+            className="w-full sm:max-w-md bg-white text-slate-900 rounded-t-3xl sm:rounded-2xl p-5 space-y-4 pb-safe max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-base font-extrabold text-slate-900">
+                  ⚽ Gol de {pendingGoalSide === 1 ? label1 : label2}!
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Toque em quem marcou e (opcional) quem deu a assistência
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingGoalSide(null)}
+                className="min-h-[36px] px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-600"
+              >
+                Pular
+              </button>
+            </div>
+
+            <div>
+              <p className="text-xs font-bold text-slate-700 mb-2">⚽ Quem fez o gol?</p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {pendingTeamPlayers.map((p) => {
+                  const selected = pickedScorerId === p.id;
+                  return (
+                    <button
+                      key={`sc-${p.id}`}
+                      type="button"
+                      onClick={() => {
+                        setPickedScorerId(selected ? null : p.id);
+                        if (!selected && pickedAssistId === p.id) {
+                          setPickedAssistId(null);
+                        }
+                      }}
+                      className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold truncate transition-colors ${
+                        selected
+                          ? 'bg-emerald-700 border-emerald-700 text-white'
+                          : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
+                      }`}
+                    >
+                      {p.name.split(' ')[0]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <p className="text-xs font-bold text-slate-700 mb-2">👟 Assistência (opcional)</p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {pendingTeamPlayers
+                  .filter((p) => p.id !== pickedScorerId)
+                  .map((p) => {
+                    const selected = pickedAssistId === p.id;
+                    return (
+                      <button
+                        key={`as-${p.id}`}
+                        type="button"
+                        onClick={() => setPickedAssistId(selected ? null : p.id)}
+                        className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold truncate transition-colors ${
+                          selected
+                            ? 'bg-blue-700 border-blue-700 text-white'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {p.name.split(' ')[0]}
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={confirmGoalAuthor}
+              className="w-full min-h-[46px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm transition-colors"
+            >
+              {pickedScorerId !== null || pickedAssistId !== null
+                ? 'Salvar Gol / Assistência'
+                : 'Continuar sem marcar autor'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Finish Confirmation Overlay */}
       {showFinishConfirm && (
         <div
@@ -396,6 +614,12 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
               <p className="font-mono tabular-nums text-4xl font-extrabold text-slate-900 mt-1">
                 {score1} × {score2}
               </p>
+              {!isVolley && goalEvents.length > 0 && (
+                <p className="text-xs text-emerald-700 font-semibold mt-1.5">
+                  ⚽ {goalEvents.filter((g) => g.scorerId !== undefined).length} gol(s) · 👟{' '}
+                  {goalEvents.filter((g) => g.assistId !== undefined).length} assistência(s) anotados
+                </p>
+              )}
               <p className="text-sm text-slate-600 mt-2">
                 {leadingWinnerIdx !== null
                   ? `Confirmar vitória de ${leadingWinnerName} e voltar para os times?`
@@ -407,7 +631,7 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
               <div className="space-y-2.5">
                 <button
                   type="button"
-                  onClick={() => onFinishMatch(leadingWinnerIdx, { s1: score1, s2: score2 })}
+                  onClick={() => finishWithWinner(leadingWinnerIdx)}
                   className="w-full min-h-[50px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm inline-flex items-center justify-center gap-2"
                 >
                   <CheckCircle2 size={18} className="shrink-0" />
@@ -426,7 +650,7 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
                 <div className={`grid ${!isVolley ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
                   <button
                     type="button"
-                    onClick={() => onFinishMatch(team1Idx, { s1: score1, s2: score2 })}
+                    onClick={() => finishWithWinner(team1Idx)}
                     className="min-h-[48px] px-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs inline-flex items-center justify-center gap-1"
                   >
                     <Trophy size={14} className="shrink-0" />
@@ -435,7 +659,7 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
                   {!isVolley && (
                     <button
                       type="button"
-                      onClick={() => onFinishMatch(null, { s1: score1, s2: score2 })}
+                      onClick={() => finishWithWinner(null)}
                       className="min-h-[48px] rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs"
                     >
                       Empate
@@ -443,7 +667,7 @@ export const FullscreenScoreboard: React.FC<FullscreenScoreboardProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => onFinishMatch(team2Idx, { s1: score1, s2: score2 })}
+                    onClick={() => finishWithWinner(team2Idx)}
                     className="min-h-[48px] px-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs inline-flex items-center justify-center gap-1"
                   >
                     <Trophy size={14} className="shrink-0" />

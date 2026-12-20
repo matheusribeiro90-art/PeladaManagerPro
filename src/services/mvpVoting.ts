@@ -84,6 +84,40 @@ export function buildMvpVoteUrl(peladaId: number, roundId: number): string {
   return `${origin}/#votar/${peladaId}/${roundId}`;
 }
 
+export function isMvpRoundClosed(round: MvpVoteRound, now = Date.now()): boolean {
+  if (round.status === 'closed') return true;
+  if (typeof round.closesAt === 'number' && round.closesAt > 0 && now >= round.closesAt) {
+    return true;
+  }
+  return false;
+}
+
+export function formatMvpCloseDeadline(closesAt?: number | null, now = Date.now()): string | null {
+  if (!closesAt || closesAt <= 0) return null;
+  const diffMs = closesAt - now;
+  const dt = new Date(closesAt);
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const min = String(dt.getMinutes()).padStart(2, '0');
+
+  if (diffMs <= 0) {
+    return `Encerrada automaticamente em ${dd}/${mm} às ${hh}:${min}`;
+  }
+
+  const totalMins = Math.ceil(diffMs / 60000);
+  const hours = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  const remaining =
+    hours >= 1
+      ? mins > 0
+        ? `${hours}h ${mins}min`
+        : `${hours}h`
+      : `${Math.max(1, mins)}min`;
+
+  return `Fecha em ${remaining} (${dd}/${mm} às ${hh}:${min})`;
+}
+
 export function buildMvpShareMessage(
   pelada: Pelada,
   round: MvpVoteRound,
@@ -103,6 +137,16 @@ export function buildMvpShareMessage(
         `🥉 3º lugar: *${pts.third} pts*`,
       ];
 
+  let deadlineLine: string | null = null;
+  if (round.closesAt && round.closesAt > 0) {
+    const dt = new Date(round.closesAt);
+    const dd = String(dt.getDate()).padStart(2, '0');
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const hh = String(dt.getHours()).padStart(2, '0');
+    const min = String(dt.getMinutes()).padStart(2, '0');
+    deadlineLine = `⏳ _Encerra automaticamente em ${dd}/${mm} às ${hh}:${min}_`;
+  }
+
   return [
     `🏆 *Votação: ${title}* ${sportEmoji}`,
     `*${pelada.name}* — ${round.date}`,
@@ -111,6 +155,7 @@ export function buildMvpShareMessage(
     ``,
     `👉 Clique para votar:`,
     voteUrl,
+    ...(deadlineLine ? [``, deadlineLine] : []),
     ``,
     `_(1 voto por celular · todos que jogaram hoje concorrem!)_`,
   ].join('\n');
@@ -121,7 +166,8 @@ export function createMvpRoundFromPlayers(
   peladaPlayers: Player[],
   candidateIds: number[]
 ): MvpVoteRound {
-  const todayStr = new Date().toLocaleDateString('pt-BR');
+  const now = Date.now();
+  const todayStr = new Date(now).toLocaleDateString('pt-BR');
   const candidateSet = new Set(candidateIds.map(Number));
   const candidates = peladaPlayers
     .filter((p) => candidateSet.has(Number(p.id)))
@@ -133,8 +179,11 @@ export function createMvpRoundFromPlayers(
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
     .map((p) => ({ id: p.id, name: p.name, type: p.type }));
 
+  const autoCloseHours = Number(pelada.mvpAutoCloseHours || 0);
+  const closesAt = autoCloseHours > 0 ? now + autoCloseHours * 3600 * 1000 : null;
+
   return {
-    id: Date.now(),
+    id: now,
     date: todayStr,
     status: 'open',
     voteMode: pelada.mvpVoteMode || 'top3',
@@ -142,7 +191,8 @@ export function createMvpRoundFromPlayers(
     eligibleVoters,
     pointsConfig: pelada.mvpPointsConfig || { ...DEFAULT_MVP_POINTS },
     votes: [],
-    createdAt: Date.now(),
+    createdAt: now,
+    closesAt,
   };
 }
 
@@ -244,7 +294,7 @@ export function computeSeasonMvpStandings(rounds: MvpVoteRound[]): MvpStandingRo
       existing.seconds += r.seconds;
       existing.thirds += r.thirds;
       existing.totalVotes += r.totalVotes;
-      if (winnerId === r.playerId && round.status === 'closed') {
+      if (winnerId === r.playerId && isMvpRoundClosed(round)) {
         existing.roundWins = (existing.roundWins || 0) + 1;
       }
       season.set(r.playerId, existing);
@@ -313,8 +363,8 @@ export async function submitPublicMvpVote(
         throw new Error('ROUND_NOT_FOUND');
       }
       const round = rounds[idx];
-      if (round.status !== 'open') {
-        throw new Error('ROUND_CLOSED');
+      if (isMvpRoundClosed(round)) {
+        throw new Error(round.status === 'closed' ? 'ROUND_CLOSED' : 'ROUND_EXPIRED');
       }
       const existingVotes = round.votes || [];
       if (existingVotes.some((v) => Number(v.voterId) === Number(entry.voterId))) {
@@ -339,6 +389,9 @@ export async function submitPublicMvpVote(
     const msg = err instanceof Error ? err.message : '';
     if (msg === 'ROUND_CLOSED') {
       return { ok: false, reason: 'Esta votação já foi encerrada pelo organizador.' };
+    }
+    if (msg === 'ROUND_EXPIRED') {
+      return { ok: false, reason: 'O prazo desta votação já terminou e ela foi encerrada automaticamente.' };
     }
     if (msg === 'VOTER_ALREADY_VOTED') {
       return { ok: false, reason: 'Este mensalista já registrou o voto nesta rodada.' };
